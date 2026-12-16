@@ -14,15 +14,16 @@ def dag():
 
 
 def test_task_order_gates_on_quality(dag):
-    assert [t.task_id for t in dag.topological_sort()] == ["raw_ingest", "clean", "quality_checks", "load_snowflake", "dbt_build"]
+    assert [t.task_id for t in dag.topological_sort()] == ["raw_ingest", "clean", "quality_checks", "load_snowflake", "extract_skills", "dbt_build"]
 
 
 def test_nothing_is_loaded_unless_quality_checks_pass(dag):
     assert dag.get_task("load_snowflake").upstream_task_ids == {"quality_checks"}
 
 
-def test_models_are_only_built_after_the_load(dag):
-    assert dag.get_task("dbt_build").upstream_task_ids == {"load_snowflake"}
+def test_skills_are_extracted_after_the_load_and_before_the_models_that_use_them(dag):
+    assert dag.get_task("extract_skills").upstream_task_ids == {"load_snowflake"}
+    assert dag.get_task("dbt_build").upstream_task_ids == {"extract_skills"}
 
 
 def test_reference_data_dag_is_manual_only():

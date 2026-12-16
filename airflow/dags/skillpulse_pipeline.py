@@ -1,4 +1,4 @@
-"""SkillPulse pipeline: Kafka -> raw Delta -> cleaned Delta -> quality gate -> Snowflake -> dbt models + tests.
+"""SkillPulse pipeline: Kafka -> raw Delta -> cleaned Delta -> quality gate -> Snowflake -> skill extraction -> dbt models + tests.
 
 Every step is safe to re-run (insert-only / upsert MERGE), which is what makes the
 retries below harmless: a task that died half-way can simply run again.
@@ -38,10 +38,14 @@ with DAG(
         task_id="load_snowflake", cwd="/opt/project",
         bash_command=run("snowflake_load", '--run-id "{{ run_id }}"'))
 
+    # Baseline dictionary extractor over every posting; replaces its own rows in one transaction.
+    extract_skills = BashOperator(
+        task_id="extract_skills", cwd="/opt/project", bash_command="python -m extraction.extract_skills")
+
     # Seeds (reference tables) are loaded by the separate manual DAG; here only models + tests run.
     dbt_build = BashOperator(
         task_id="dbt_build", cwd="/opt/project",
         bash_command="/home/airflow/dbt-venv/bin/dbt build --project-dir dbt --profiles-dir dbt --exclude resource_type:seed")
 
     # Quality is a gate: nothing reaches the warehouse unless every error-level check passed.
-    raw_ingest >> clean >> quality_checks >> load_snowflake >> dbt_build
+    raw_ingest >> clean >> quality_checks >> load_snowflake >> extract_skills >> dbt_build

@@ -12,3 +12,10 @@ sources:
             tests: [unique, not_null]
           - name: title
             tests: [not_null]
+      - name: posting_skills
+        description: Skills found per posting by an extractor (baseline dictionary now, LLM later).
+        columns:
+          - name: job_id
+            tests: [not_null]
+          - name: skill
+            tests: [not_null]

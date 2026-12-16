@@ -14,6 +14,9 @@ macro-paths: ["macros"]
 on-run-start:
   - "alter session set timezone = 'UTC'"
 
+vars:
+  skill_extractor: baseline_v1
+
 models:
   skillpulse:
     staging:

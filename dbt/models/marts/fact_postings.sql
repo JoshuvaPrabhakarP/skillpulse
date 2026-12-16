@@ -1,6 +1,8 @@
 -- Grain: one row per job posting.
 select
     p.job_id,
+    p.title,
+    p.job_posting_url,
     coalesce(p.company_id, -1) as company_id,
     r.role_family,
     p.listed_date,

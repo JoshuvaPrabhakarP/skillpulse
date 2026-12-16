@@ -57,3 +57,19 @@ models:
     columns:
       - name: pct_of_role_postings
         tests: [not_null]
+  - name: dim_skill
+    columns:
+      - name: skill_name
+        tests: [unique, not_null]
+  - name: bridge_posting_skill
+    columns:
+      - name: job_id
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('fact_postings'), field: job_id}
+      - name: skill_name
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_skill'), field: skill_name}
