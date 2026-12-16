@@ -1,0 +1,4 @@
+# kept apart from requirements.txt: dbt-core's pathspec<1.1 clashes with Airflow's constraints,
+# so the Airflow image installs these into a separate virtualenv
+dbt-core>=1.12,<1.13
+dbt-snowflake>=1.12,<1.13

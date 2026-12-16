@@ -3,13 +3,23 @@
 FROM apache/airflow:3.4.1
 
 USER root
+# Java needs a populated trust store to download Spark's connector jars over HTTPS. Two traps here:
+# ca-certificates-java is only "recommended", and its install script calls `which`, which this
+# base image lacks (it then skips the store with "No JRE found"). debianutils ships it only as
+# which.debianutils, so link it. Order matters: `which` first, the JRE second, and the build
+# fails if the store ends up empty.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends default-jre-headless \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends debianutils \
+    && ln -sf /usr/bin/which.debianutils /usr/bin/which \
+    && apt-get install -y --no-install-recommends default-jre-headless ca-certificates-java \
+    && update-ca-certificates -f \
+    && rm -rf /var/lib/apt/lists/* \
+    && test "$(keytool -list -cacerts -storepass changeit | grep -c trustedCertEntry)" -gt 50
 
 USER airflow
-# Named volume mounts here; creating it as `airflow` keeps it writable (Spark's jar cache).
-RUN mkdir -p /home/airflow/.ivy2.5.2
+# Spark's jar cache (named volume mounts here). Compose runs containers as the host uid (1000),
+# not the image's airflow uid (50000), so the directory must be writable by any uid.
+RUN mkdir -p /home/airflow/.ivy2.5.2 && chmod 777 /home/airflow/.ivy2.5.2
 
 COPY requirements.txt /tmp/requirements.txt
 # Airflow's constraints stop our extra packages from changing Airflow's own dependencies.
@@ -22,3 +32,9 @@ RUN PYV="$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_
 # its own version, so install it without deps (pyspark is already in) and prove it imports.
 RUN pip install --no-cache-dir --no-deps "$(grep '^delta-spark' /tmp/requirements.txt)" \
     && python -c "import delta, pyspark; from delta import configure_spark_with_delta_pip; print('delta ok, pyspark', pyspark.__version__)"
+
+# dbt lives in its own virtualenv: dbt-core needs pathspec<1.1, which conflicts with Airflow's pins.
+COPY requirements-dbt.txt /tmp/requirements-dbt.txt
+RUN python -m venv /home/airflow/dbt-venv \
+    && /home/airflow/dbt-venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && /home/airflow/dbt-venv/bin/dbt --version

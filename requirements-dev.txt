@@ -1,4 +1,6 @@
 -r requirements.txt
+-r requirements-dbt.txt
+-r requirements-api.txt
 pytest>=8,<9
 # local dataset download only
 kaggle>=2.2,<3
