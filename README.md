@@ -86,3 +86,7 @@ Build started 2026-12-15.
 **Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
 
 Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
+
+## License
+
+Code: [MIT](LICENSE). The dataset keeps its own license (CC BY-SA 4.0, see Data above) and is not part of this repository.
