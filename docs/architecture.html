@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillPulse architecture</title>
+<style>
+  body { margin: 0; background: #ffffff; color: #1b2430; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 40px 40px; }
+  h1 { margin: 0 0 4px; font-size: 30px; }
+  p.sub { margin: 0 0 24px; color: #4a5565; font-size: 16px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  .fact { border: 1px solid #d5dbe3; border-radius: 8px; padding: 10px 14px; font-size: 14px; background: #f6f8fa; }
+  .fact b { display: block; font-size: 20px; color: #0b5cab; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SkillPulse: data pipeline and trend API</h1>
+  <p class="sub">Replayed job-postings stream to Kafka, a Delta Lake, a quality gate, Snowflake, dbt models and a FastAPI service, orchestrated by one Airflow DAG.</p>
+  <pre class="mermaid">
+flowchart LR
+    CSV[("Kaggle CSV<br/>123,849 postings")] --> P["Replay producer"]
+    P --> K[("Kafka<br/>3 partitions")]
+    K --> RAW[("Raw Delta<br/>immutable log")]
+    RAW --> CL[("Cleaned Delta<br/>by listed_date")]
+    CL --> Q{"Quality gate<br/>9 checks"}
+    Q -->|pass| L["Parquet, COPY, MERGE"]
+    L --> SF[("Snowflake<br/>RAW")]
+    SF --> DBT["dbt star schema<br/>+ 29 tests"]
+    DBT --> API["FastAPI<br/>cache + rate limit"]
+    AF{{"Airflow DAG: daily, retries, idempotent"}} -.-> RAW
+    AF -.-> Q
+    AF -.-> DBT
+  </pre>
+  <div class="facts">
+    <div class="fact"><b>~3.5 min</b>end-to-end run, 123,849 postings</div>
+    <div class="fact"><b>37 / 38</b>data-quality checks pass (1 known source warning)</div>
+    <div class="fact"><b>34 ms</b>API p95, cached</div>
+    <div class="fact"><b>0 changes</b>when the pipeline is re-run</div>
+  </div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: "neutral", flowchart: { htmlLabels: true, curve: "basis" } });</script>
+</body>
+</html>
