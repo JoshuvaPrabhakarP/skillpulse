@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillPulse labeling</title>
+<style>
+  :root { --bg:#fff; --fg:#1b2430; --muted:#5b6675; --line:#d5dbe3; --card:#f6f8fa; --accent:#0b5cab; --bad:#b3261e; --chip:#e3f0fc; --ok:#1a7f37; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181f; --fg:#e6e9ee; --muted:#9aa5b4; --line:#2d3542; --card:#1b212b; --accent:#6cb2ff; --bad:#ff8a80; --chip:#223a55; --ok:#56d364; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .bar { flex: 1; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } .meta { color: var(--muted); margin-bottom: 12px; }
+  #desc { white-space: pre-wrap; max-height: 72vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; } small { color: var(--muted); font-weight: 400; }
+  select, input { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  button { font: inherit; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }
+  button.ghost { background: none; color: var(--accent); padding: 5px 12px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 8px; } #msg { color: var(--bad); min-height: 22px; margin-top: 8px; }
+  #banner { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 14px; margin-bottom: 4px; } #banner.draft { border-color: var(--ok); }
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+  .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 999px; padding: 2px 4px 2px 12px; font-size: 14px; }
+  .chip button.x { background: none; border: 0; color: var(--muted); padding: 0 6px; font-size: 16px; line-height: 1; cursor: pointer; } .chip button.x:hover { color: var(--bad); }
+  #count { color: var(--muted); font-size: 13px; margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <b>SkillPulse labeling</b>
+  <select id="review" title="Reopen a posting you already saved" style="width:auto;max-width:300px"><option value="">Review labeled...</option></select>
+  <div class="bar"><i id="bar" style="width:0"></i></div><span id="prog">...</span>
+</header>
+<main>
+  <section class="card"><h1 id="title"></h1><div class="meta" id="meta"></div><div id="desc"></div></section>
+  <section class="card">
+    <div id="banner"></div>
+    <label>Skills <small>click &times; to remove a wrong one; type a missing one and press Enter</small></label>
+    <div id="chips"></div>
+    <div id="count"></div>
+    <input id="addskill" placeholder="Add a skill and press Enter (commas add several)" autocomplete="off">
+    <p class="hint">Or select text in the posting (double-click a word, or drag a phrase) and press <b>Alt+A</b>.
+      <button type="button" class="ghost" id="add">Add selected text</button>
+      <button type="button" class="ghost" id="suggest" hidden>Suggest from dictionary (Alt+S)</button></p>
+    <label for="family">Role family <small>by what the person will do, not just the title</small></label><select id="family"></select>
+    <label><input type="checkbox" id="hasSal" style="width:auto"> Salary stated in the text</label>
+    <div class="row" id="salRow" hidden>
+      <input id="min" type="number" min="0" placeholder="min"><input id="max" type="number" min="0" placeholder="max">
+      <select id="period"><option>YEARLY</option><option>MONTHLY</option><option>BIWEEKLY</option><option>WEEKLY</option><option>HOURLY</option></select>
+      <input id="cur" value="USD" maxlength="3">
+    </div>
+    <div class="hint" id="annual"></div>
+    <label for="notes">Notes <small>anything odd or ambiguous (optional)</small></label><input id="notes">
+    <p><button id="save">Looks right: save &amp; next (Ctrl+Enter)</button> <button class="ghost" id="prev">Edit previous</button></p>
+    <div id="msg"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const FAMILIES = __FAMILIES__;
+const FACT = { YEARLY: 1, MONTHLY: 12, BIWEEKLY: 26, WEEKLY: 52, HOURLY: 2080 }, STEP = { YEARLY: 1000, MONTHLY: 100, BIWEEKLY: 50, WEEKLY: 50, HOURLY: 0.5 };
+let cur = null, last = null, skills = [];
+
+for (const f of FAMILIES) $("family").append(new Option(f, f));
+
+function renderChips() {
+  const box = $("chips"); box.replaceChildren();
+  for (const s of skills) {
+    const chip = el("span", "chip"); chip.append(el("span", "", s));
+    const x = el("button", "x", "×"); x.type = "button"; x.title = "Remove";
+    x.onclick = () => { skills = skills.filter(v => v !== s); renderChips(); };
+    chip.append(x); box.append(chip);
+  }
+  $("count").textContent = skills.length + (skills.length === 1 ? " skill" : " skills");
+}
+function addSkills(text) {
+  for (const part of text.split(/[\n,]/)) {
+    const t = part.replace(/\s+/g, " ").trim();
+    if (t && !skills.some(v => v.toLowerCase() === t.toLowerCase())) skills.push(t);
+  }
+  renderChips();
+}
+function addSelection() {
+  const t = window.getSelection().toString().replace(/\s+/g, " ").trim();
+  if (!t || t.length > 60) { $("msg").textContent = t ? "Selection too long for a skill (max 60 characters)." : "Select some text in the posting first."; return; }
+  addSkills(t); $("msg").textContent = ""; window.getSelection().removeAllRanges();
+}
+function salUI() {
+  const p = $("period").value, lo = +$("min").value, hi = +$("max").value;
+  $("min").step = $("max").step = STEP[p];
+  $("annual").textContent = $("hasSal").checked && (lo || hi) ? "= " + Math.round(lo * FACT[p]).toLocaleString("en-US") + " to " + Math.round(hi * FACT[p]).toLocaleString("en-US") + " per year (scored on yearly equivalents: enter what the text says)" : "";
+}
+function setSalary(s) {
+  $("hasSal").checked = !!s; $("salRow").hidden = !s;
+  $("min").value = s ? s.min : ""; $("max").value = s ? s.max : ""; $("period").value = s ? s.period : "YEARLY"; $("cur").value = s ? s.currency : "USD";
+  salUI();
+}
+function progress(p) { $("prog").textContent = p.done + "/" + p.total + " (dev " + p.dev_done + "/" + p.dev_total + ")"; $("bar").style.width = (100 * p.done / p.total) + "%"; }
+
+function show(it) {
+  if (it.done) { document.querySelector("main").replaceChildren(el("section", "card", "All postings labeled. You can close this tab.")); return; }
+  cur = it;
+  $("title").textContent = it.title;
+  $("meta").textContent = [it.company_name, it.location, "#" + it.job_id, it.split].filter(Boolean).join("  ·  ");
+  $("desc").textContent = it.description; $("desc").scrollTop = 0; $("msg").textContent = ""; $("notes").value = it.label ? it.label.notes : "";
+  const source = it.label || it.draft;                       // an earlier label wins; otherwise the model's draft
+  skills = source ? source.skills.slice() : [];
+  $("family").selectedIndex = source ? FAMILIES.indexOf(source.role_family) : -1;
+  setSalary(source ? source.salary : null);
+  const banner = $("banner");
+  banner.className = it.draft ? "draft" : "";
+  banner.textContent = it.label ? "Saved label (editing)." + (it.draft ? " Draft by " + it.draft.model + "." : "")
+    : it.draft ? "Draft by " + it.draft.model + ": check every field before saving." : "No draft for this posting: write the skills yourself.";
+  $("suggest").hidden = !!it.draft || it.suggestions === null;
+  renderChips(); progress(it.progress); $("addskill").focus();
+}
+
+async function load(q = "") { const r = await fetch("/api/item" + q); show(await r.json()); refreshReview(); }
+async function refreshReview() {
+  const list = await (await fetch("/api/labeled")).json(), box = $("review");
+  box.replaceChildren(new Option("Review labeled (" + list.length + ")...", ""));
+  for (const l of list.slice().reverse()) box.append(new Option((l.skills ? "" : "[no skills] ") + l.title + "  #" + l.job_id, l.job_id));
+}
+async function save() {
+  if ($("family").selectedIndex < 0) { $("msg").textContent = "Pick a role family."; return; }
+  const sal = $("hasSal").checked ? { min: +$("min").value, max: +$("max").value, period: $("period").value, currency: $("cur").value } : null;
+  const r = await fetch("/api/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(
+    { job_id: cur.job_id, skills: skills.join("\n"), role_family: $("family").value, salary: sal, notes: $("notes").value, assisted: !!cur.draft }) });
+  if (!r.ok) { $("msg").textContent = (await r.json()).detail; return; }
+  last = cur.job_id; load();
+}
+
+$("addskill").addEventListener("keydown", e => { if (e.key === "Enter" && !e.ctrlKey) { e.preventDefault(); addSkills($("addskill").value); $("addskill").value = ""; } });
+$("hasSal").onchange = () => { $("salRow").hidden = !$("hasSal").checked; salUI(); };
+["min", "max", "period"].forEach(i => { $(i).oninput = salUI; });
+$("add").onmousedown = e => e.preventDefault(); $("add").onclick = addSelection;
+$("suggest").onclick = () => { addSkills((cur.suggestions || []).join("\n")); };
+$("save").onclick = save; $("prev").onclick = () => { if (last) load("?job_id=" + last); };
+$("review").onchange = () => { if ($("review").value) load("?job_id=" + $("review").value); };
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); save(); }
+  if (e.altKey && e.key.toLowerCase() === "a") { e.preventDefault(); addSelection(); }
+  if (e.altKey && e.key.toLowerCase() === "s" && !$("suggest").hidden) { e.preventDefault(); $("suggest").onclick(); }
+});
+load();
+</script>
+</body>
+</html>
