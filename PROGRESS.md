@@ -43,7 +43,7 @@
 ### Remaining to do
 - [x] Repo, README skeleton, folder layout
 - [x] Docker Compose: Kafka, Postgres (Airflow deferred to , when the DAG exists)
-- [ ] Docker Compose: add Airflow
+- [x] Docker Compose: add Airflow (3.4.1, LocalExecutor, custom image with Java + pinned deps, verified running a task that imports our Spark code and reaches Kafka)
 - [x] Choose public dataset and check its license
 - [x] Kafka producer replaying postings
 - [x] PySpark consumer → Delta/Parquet (raw → cleaned), partitioned
