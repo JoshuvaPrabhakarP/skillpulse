@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8,<9
+# local dataset download only
+kaggle>=2.2,<3
+six
