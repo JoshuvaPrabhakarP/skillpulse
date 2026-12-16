@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillPulse explorer</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1b2430; --muted:#5b6675; --line:#d5dbe3; --card:#f6f8fa; --accent:#0b5cab; --bar:#8fbfef; --sel:#e3f0fc; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181f; --fg:#e6e9ee; --muted:#9aa5b4; --line:#2d3542; --card:#1b212b; --accent:#6cb2ff; --bar:#2f5f93; --sel:#223a55; --bad:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 20px; }
+  h1 { margin: 0; font-size: 24px; } h2 { margin: 0 0 10px; font-size: 16px; }
+  .sub { color: var(--muted); margin: 2px 0 16px; }
+  form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+  input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  #role { width: 260px; } .sal { width: 150px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); padding: 8px 16px; }
+  button.ghost { background: none; color: var(--accent); }
+  #filters { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 28px; }
+  .chip { border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+  .chip.on { background: var(--sel); border-color: var(--accent); color: var(--accent); }
+  #summary { margin: 14px 0 6px; font-weight: 600; } #msg { color: var(--bad); min-height: 20px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 20px; padding-bottom: 24px; }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } #role, .sal { width: 100%; } form label { flex: 1 1 140px; } }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: var(--card); }
+  #skills { position: sticky; top: 8px; align-self: start; }
+  .post { padding: 10px 0; border-top: 1px solid var(--line); } .post:first-child { border-top: 0; padding-top: 0; }
+  .post a { color: var(--accent); font-weight: 600; text-decoration: none; } .post a:hover { text-decoration: underline; }
+  .meta { color: var(--muted); font-size: 13px; } .pay { font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; } td { padding: 4px 6px; border-top: 1px solid var(--line); font-size: 14px; }
+  tr.skill { cursor: pointer; } tr.skill.on td { background: var(--sel); } tr.skill:hover td { background: var(--sel); }
+  td.n { white-space: nowrap; text-align: right; color: var(--muted); width: 1%; }
+  .barbox { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 3px; } .barbox i { display: block; height: 100%; background: var(--bar); }
+  footer { color: var(--muted); font-size: 13px; padding-bottom: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SkillPulse explorer</h1>
+  <p class="sub">Pick a role and a salary range: see the matching postings and the skills they ask for, side by side. <a href="/chat">Or ask the chat.</a></p>
+  <form id="form">
+    <label>Job role<input id="role" type="search" placeholder="e.g. data engineer" maxlength="80" autocomplete="off"></label>
+    <label>Salary from (per year, USD)<input class="sal" id="smin" type="number" min="0" step="5000" placeholder="e.g. 100000"></label>
+    <label>Salary to (per year, USD)<input class="sal" id="smax" type="number" min="0" step="5000" placeholder="e.g. 160000"></label>
+    <button type="submit">Search</button>
+    <button type="button" class="ghost" id="reset">Clear</button>
+  </form>
+  <div id="filters" aria-label="Skill filters"></div>
+</header>
+<main>
+  <div id="summary" aria-live="polite"></div><div id="msg" role="alert"></div>
+  <div class="cols">
+    <section class="panel"><h2>Matching postings</h2><div id="posts"></div></section>
+    <section class="panel" id="skills"><h2>Skills in these postings</h2><div class="meta" id="skillnote"></div><table><tbody id="skilltable"></tbody></table></section>
+  </div>
+</main>
+<footer>
+  Skills are found by a keyword dictionary (the baseline extractor, about 200 known skills), so a posting can name skills it does not know; an LLM extractor will replace it.
+  Data: LinkedIn postings listed 2024-03-24 to 2024-04-20, identical re-posts removed. Only about 29% of postings state a salary, so a salary filter keeps just those.
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const picked = new Set();
+let timer = null, seq = 0;
+
+const money = n => "$" + Math.round(n / 1000) + "k";
+const salaryText = (a, b) => a == null ? "" : (Math.round(a) === Math.round(b) ? money(a) : money(a) + " to " + money(b)) + " / year";
+
+function params() {
+  const q = new URLSearchParams();
+  if ($("role").value.trim()) q.set("role", $("role").value.trim());
+  if ($("smin").value) q.set("salary_min", $("smin").value);
+  if ($("smax").value) q.set("salary_max", $("smax").value);
+  if (picked.size) q.set("skills", [...picked].join(","));
+  return q;
+}
+
+function toggle(skill) { picked.has(skill) ? picked.delete(skill) : picked.add(skill); run(); }
+
+function renderFilters() {
+  const box = $("filters"); box.replaceChildren();
+  if (!picked.size) return;
+  box.append(el("span", "meta", "Postings must name:"));
+  for (const s of picked) { const b = el("button", "chip on", s + "  ×"); b.type = "button"; b.onclick = () => toggle(s); box.append(b); }
+}
+
+function renderPosts(data) {
+  const box = $("posts"); box.replaceChildren();
+  if (!data.postings.length) { box.append(el("div", "meta", "No postings match. Try fewer words or a wider salary range.")); return; }
+  for (const p of data.postings) {
+    const card = el("div", "post");
+    const title = p.job_posting_url ? el("a", "", p.title) : el("b", "", p.title);
+    if (p.job_posting_url) { title.href = p.job_posting_url; title.target = "_blank"; title.rel = "noopener noreferrer"; }
+    card.append(title);
+    card.append(el("div", "meta", [p.company_name, p.location, p.role_family].filter(Boolean).join("  ·  ")));
+    const pay = salaryText(p.salary_min_yearly, p.salary_max_yearly);
+    if (pay) card.append(el("div", "pay", pay));
+    const chips = el("div", "chips");
+    if (!p.skills.length) chips.append(el("span", "meta", "no known skills found in the text"));
+    for (const s of p.skills) { const c = el("button", "chip" + (picked.has(s) ? " on" : ""), s); c.type = "button"; c.onclick = () => toggle(s); chips.append(c); }
+    card.append(chips);
+    box.append(card);
+  }
+}
+
+function renderSkills(data) {
+  const body = $("skilltable"); body.replaceChildren();
+  $("skillnote").textContent = data.matched ? "Share of the " + data.matched.toLocaleString("en-US") + " matching postings that name each skill. Click one to filter." : "";
+  for (const s of data.skills) {
+    const tr = el("tr", "skill" + (picked.has(s.skill) ? " on" : ""));
+    tr.onclick = () => toggle(s.skill);
+    const name = el("td"); name.append(el("div", "", s.skill));
+    const box = el("div", "barbox"), bar = el("i"); bar.style.width = Math.round(s.pct * 100) + "%"; box.append(bar); name.append(box);
+    tr.append(name, el("td", "n", Math.round(s.pct * 100) + "%  (" + s.postings.toLocaleString("en-US") + ")"));
+    body.append(tr);
+  }
+}
+
+async function run() {
+  const mine = ++seq;
+  renderFilters();
+  $("msg").textContent = "";
+  let res;
+  try { res = await fetch("/explore?" + params()); } catch (e) { $("msg").textContent = "Could not reach the server."; return; }
+  if (mine !== seq) return;                               // a newer search is already running
+  if (res.status === 429) { $("msg").textContent = "Too many searches. Wait " + (res.headers.get("retry-after") || "a few") + " seconds."; return; }
+  if (!res.ok) { const d = await res.json().catch(() => ({})); $("msg").textContent = typeof d.detail === "string" ? d.detail : "Check the filters and try again."; return; }
+  const data = await res.json();
+  const bits = [data.matched.toLocaleString("en-US") + " postings match", data.with_salary.toLocaleString("en-US") + " state a salary"];
+  if (data.postings.length < data.matched) bits.push("showing the first " + data.postings.length + " (highest pay first)");
+  $("summary").textContent = bits.join("  ·  ");
+  renderPosts(data); renderSkills(data);
+}
+
+$("form").addEventListener("submit", e => { e.preventDefault(); clearTimeout(timer); run(); });
+["role", "smin", "smax"].forEach(id => $(id).addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 600); }));
+$("reset").onclick = () => { $("role").value = $("smin").value = $("smax").value = ""; picked.clear(); run(); };
+run();
+</script>
+</body>
+</html>

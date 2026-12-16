@@ -23,3 +23,28 @@ class CompanyCount(BaseModel):
     company_name: str
     postings: int
     unique_postings: int
+
+
+class PostingOut(BaseModel):
+    job_id: int
+    title: str
+    company_name: str
+    location: str | None
+    role_family: str
+    salary_min_yearly: float | None
+    salary_max_yearly: float | None
+    job_posting_url: str | None
+    skills: list[str]
+
+
+class SkillStat(BaseModel):
+    skill: str
+    postings: int
+    pct: float
+
+
+class ExploreResponse(BaseModel):
+    matched: int
+    with_salary: int
+    postings: list[PostingOut]
+    skills: list[SkillStat]

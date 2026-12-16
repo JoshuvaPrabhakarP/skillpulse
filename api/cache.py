@@ -28,3 +28,7 @@ class CachedRepository:
 
     def companies(self, role_family, limit):
         return self._get(("companies", role_family, limit), lambda: self._repo.companies(role_family, limit))
+
+    def explore(self, role, salary_min, salary_max, skills, limit):
+        key = ("explore", (role or "").strip().lower(), salary_min, salary_max, tuple(sorted(skills)), limit)
+        return self._get(key, lambda: self._repo.explore(role, salary_min, salary_max, skills, limit))
