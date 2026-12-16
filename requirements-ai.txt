@@ -1,0 +1,5 @@
+# Phase 2 (agent and evaluation). Kept apart from requirements.txt: these are not needed by the Airflow image.
+mcp>=2.3,<3          # Model Context Protocol server and client (v2 renamed FastMCP to MCPServer)
+langgraph>=1.3,<2    # the agent loop
+ragas>=0.4,<0.5      # faithfulness judging
+openai>=1.0          # OpenAI-style client that RAGAS uses (pointed at Together's compatible endpoint)

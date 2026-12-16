@@ -24,8 +24,8 @@
 | Raw -> cleaned Delta (full table, local[*]) | 123,849 rows in ~27-34s | 2026-12-15 |
 | Full pipeline DAG run, Airflow, from an empty lake (raw_ingest -> clean -> quality) | ~2 min wall, 123,849 postings | 2026-12-15 |
 | Snowflake load (Parquet -> PUT -> COPY -> MERGE), 123,849 rows | ~41-46s | 2026-12-16 |
-| Postings processed (end-to-end Airflow run, Kafka to dbt marts) | 123,849 in ~3.5 min; data spans 13 listing days (avg 9,527/day, peak 33,721) | 2026-12-16 |
-| Data-quality checks | 37 of 38 pass (9 Spark + 29 dbt); all 36 error-level checks pass; the 1 warning is 7,990 orphan job-function tag rows in the source data | 2026-12-16 |
+| Postings processed (end-to-end Airflow run, Kafka to dbt marts incl. skill extraction) | 123,849 in ~7 min (3.5 min before skill extraction was added); data spans 13 listing days (avg 9,527/day, peak 33,721) | 2026-12-16 |
+| Data-quality checks | 47 of 48 pass (9 Spark + 39 dbt); all 46 error-level checks pass; the 1 warning is 7,990 orphan job-function tag rows in the source data | 2026-12-16 |
 | API p95 latency, cached | 34 ms (p50 28, p99 100; 650 req/s; 3,000 requests, 0 errors) | 2026-12-16 |
 | API p95 latency, uncached (every request queries Snowflake) | 1,531 ms (p50 785, p99 3.4 s; 300 requests, 0 errors) | 2026-12-16 |
 | Extraction accuracy (vs. ~200 hand-labeled postings) | | |
@@ -158,15 +158,127 @@
 ## Phase 2: AI layer
 
 ### Remaining to do
-- [ ] Extraction prompt and schema (structured output)
+- [x] Extraction prompt and schema (structured output): built and unit-tested, not yet run against a real model
 - [ ] Hand-label ~200 postings
 - [ ] Measure extraction accuracy, precision and recall; write the failure analysis
-- [ ] Elasticsearch index and vector store
-- [ ] LangGraph agent and MCP server over the warehouse
-- [ ] RAGAS eval suite (Hit@10, MRR, answer quality), cost and latency tracking
-- [ ] Simple chat UI
+- [x] Elasticsearch index and vector store (Elasticsearch 9.2 for text search; pgvector with local bge-small embeddings for meaning search)
+- [x] LangGraph agent and MCP server over the warehouse and the search index
+- [x] RAGAS eval suite (retrieval Hit@10 / MRR, agent correctness and RAGAS faithfulness), cost and latency tracking
+- [x] Simple chat UI
+- [x] Explorer page (interim version on baseline skills): role + salary filter, matching postings and the skills they name side by side; will switch to LLM-extracted skills
 
 ### Session log
+
+### 2026-12-16 (Phase 2, step 5.1): evaluation sample and labeling tool
+**What we did:** Started Phase 2 with the ground truth that everything else is measured against: a reproducible stratified sample of 200 postings and a local tool to label them by hand.
+**How we did it:**
+- `eval/sampling.py`: pulls a candidate pool from Snowflake (non-repost postings with a 600-8000 character description), then picks per role family with a seeded hash: 8 tech families x 14, 7 non-tech families x 6, 'Other' 46 (112 tech, 88 non-tech: the product focuses on tech, but the extractor must also work on the other 90% of postings). 50 dev postings (to tune the prompt) and 150 test postings (not looked at until the final measurement), split with the largest-remainder method so every family appears in both.
+- `eval/labels.py` and `eval/label_app.py`: label schema (skills list, role family from the 16 families, optional salary stated in the text), validation, and an append-only JSONL store (latest label wins, history kept, fsync on every save). The tool is blind: it never shows the rule-based role family or any model output, so labels cannot be anchored by what they will grade. Dev postings are served first.
+- `docs/labeling_guidelines.md`: what counts as a skill (hard, named, learnable things; no soft skills, degrees or generic duties), naming rules (shortest common name, no versions, split lists), role family and salary rules.
+**Accomplished (verified):**
+- 23 new tests pass (sampling quotas, reproducibility, split balance, label validation, store resume and corrections, app endpoints including "does not leak the heuristic family").
+- Real sample written: 200 unique postings, 50 dev / 150 test, median description 3,241 characters; the labeling app serves the first dev posting with no rule-based family in the response.
+**Problems hit and fixes:**
+- The split tie-break depended on input order, so the same sample could split differently; found by the reproducibility test, fixed by tying to a fixed family order.
+**Metrics / results:** none yet (nothing is labeled).
+**Remaining / next step:** Labeling is my job: run `.venv/bin/uvicorn eval.label_app:app --port 8100`, open http://localhost:8100, label the 50 dev postings first. Then: extraction schema and prompt (5.3), rule-based keyword baseline, measurement on the test set (5.4). Open decision: which LLM provider and API key/budget to use.
+
+### 2026-12-16 (Phase 2, step 5.1b): labeling tool revised after first use
+**What we did:** Tried the labeling tool on real postings and fixed what the first use exposed.
+**How we did it / decisions:**
+- First labels had empty skills: the tool is a blank answer key by design, but that was not clear. Added select-text-to-add (Alt+A), a live yearly-equivalent salary preview and sensible number steps.
+- Typing every skill was slow, so added a "Suggest skills" button (Alt+S) backed by `extraction/baseline.py`, a precision-first keyword dictionary (about 200 skills with aliases; ambiguous words such as Go, R, Spark, Swift and the verb "excel" are deliberately not matched; longest match wins, so SQL is not reported inside SQL Server). It doubles as the baseline the LLM extractor must beat.
+- Decision (anchoring): suggestions are offered on the 50 dev postings only. The 150 test postings stay blind because they produce the headline accuracy number; a suggestion-filled answer key would inflate whichever extractor resembles the suggestions. Each label stores `assisted`, so results can be reported on blind-only labels. `LABEL_ASSIST_SPLITS=dev,test` switches test assistance on explicitly.
+- Skills longer than 60 characters or 6 words are rejected (a pasted sentence is not a skill).
+**Accomplished (verified):**
+- 47 tests across the eval package, the labeling app and the baseline pass; the page JavaScript was syntax-checked and its logic exercised against a stubbed page (suggest, de-duplication, blind postings, assisted flag).
+- On the 50 dev postings the baseline suggests 3.2 skills on average and finds none in 11 of them; per family it is strong on tech (Data Engineering 9.6, ML/AI 8.1) and weak on non-tech (Retail 0.2, Sales 0.3), which is where an LLM should add the most.
+**Problems hit and fixed:**
+- My first JavaScript edit mangled newline escapes (Python string escaping) and would have broken the page in the browser; the tests did not catch it, a Node syntax check did.
+- Two empty-skill label files were set aside (`data/eval/labels.empty-skills*.bak.jsonl`, not deleted).
+**Remaining / next step:** I label the 50 dev postings (suggestions available) and then the 150 test postings (blind). Open decisions: which LLM provider and API key; the explorer page (role + salary filter, postings list and extracted skills side by side) is now on the Phase 2 list.
+
+### 2026-12-16 (Phase 2): skills per posting and the explorer
+**What we did:** Built the explorer I specified (enter a job role and a salary range, see the matching postings and the skills they name, side by side) on top of the baseline dictionary extractor, so the product exists end to end before the LLM extractor does.
+**How we did it:**
+- `extraction/extract_skills.py` runs the baseline over all 123,842 postings (process pool, 2.6 min) and replaces its rows in `RAW.POSTING_SKILLS` inside one transaction (`extractor = 'baseline_v1'`), so a rerun or retry never duplicates; an LLM extractor will write the same table under its own name. It is now a DAG task between `load_snowflake` and `dbt_build`.
+- dbt: `stg_posting_skills` (reads one extractor, chosen by `var('skill_extractor')`), a real `dim_skill`, `bridge_posting_skill`, `title` and the posting URL added to `fact_postings`.
+- API: `GET /explore` (title words, yearly salary range, skill filters, limit) builds its WHERE clause with bound parameters only (role words are reduced to a safe alphabet first) and returns the matching postings plus the skills they name most. `GET /explorer` is the page: DOM-safe rendering (no innerHTML), click a skill in either panel to filter, debounced search, clear messages for 429/422/empty.
+**Accomplished (verified):**
+- Live against Snowflake: "data engineer" at 100-160k returns 141 postings and shows Python and SQL in 62% of them; adding an Airflow filter narrows to 61 postings and moves Snowflake and Kafka up; nurse postings surface BLS, CPR and ACLS; a SQL-injection attempt returns nothing and harms nothing. Cold query about 4.8 s (warehouse wake-up), uncached 0.6-1.8 s, cached about 3 ms.
+- Baseline coverage: 156,104 skill rows, 163 distinct skills, at least one skill in 61,872 postings (50%).
+- 159 pytest tests pass (plus 6 DAG tests in the container); dbt is 14 models and 39 tests (38 pass, 1 intentional warning).
+**Problems hit and fixes:**
+- Using the explorer on real data exposed two issues the earlier tests had missed. (1) Salary ranges like $13,824 to $831,891 (263 postings, 0.7%) topped the "highest pay first" list; a failing dbt test was written first (263 rows), then the staging model drops any range wider than 3x. (2) Matching every word of "data engineer" anywhere in the title ranked "Staff Software Engineer (Data...)" next to real data engineers; titles containing the whole phrase now rank first.
+- Airflow had silently stopped seeing DAG changes: restoring files with `git stash` after the history rewrite deleted and recreated `airflow/dags`, so the running containers were bound to the old, deleted folder (queued runs never started, and a plain `docker compose restart` failed with a mount error). Fix: `docker compose up -d --force-recreate` the Airflow services after anything that recreates mounted folders. Verified by a full six-task run (7 min 2 s, all green).
+- The baseline suggests only skills it already knows (for example "black box and automation testing" does not match "black box testing"); this is the gap the LLM extractor is meant to close.
+**Metrics / results:** explorer latency numbers above; no extraction accuracy yet (needs the labels).
+**Remaining / next step:** user labels the 50 dev postings; LLM provider and API key still undecided; then the LLM extractor, measured against the labels and against this baseline; Elasticsearch for the search side of the explorer.
+
+### 2026-12-16 (Phase 2, step 5.3 groundwork): LLM client, extractor and accuracy metrics
+**What we did:** Chose the LLM provider and built, test-first and against fakes (so nothing was spent), everything needed to run and score an LLM extractor the moment the API key and the labels exist.
+**Decision:** Together AI. The brief only says "LLM API"; Together serves open models (DeepSeek, GLM, MiniMax, Kimi) behind an OpenAI-compatible API with JSON mode, tool calling and an embedding model, and I already have credits (about $15). Rough cost at DeepSeek V4.1 Flash prices ($0.24 in / $0.96 out per million tokens): 200 labeled postings about $0.07, a three-model bake-off on the dev set under $1, the roughly 8,700 tech-family postings about $4-5; all 124k postings would be about $45, so the LLM runs on tech postings only and the dictionary covers the rest.
+**How we did it:**
+- `extraction/llm_client.py`: thin httpx client (no SDK): retries 429/5xx with backoff and Retry-After, never retries 4xx, refuses a model with no known price, stops before the call that would exceed a hard budget (`BudgetExceeded`), and logs tokens, cost and latency of every call to `data/eval/runs/llm_calls.jsonl` (the cost and latency tracking the brief asks for). The API key never appears in an error message.
+- `extraction/schema.py` (shared with the labeling tool, so a model is held to the same rules as a human): JSON-schema response format, tolerant JSON extraction (fences, `<think>` blocks, chatter), skill cleaning, salary validation; invalid families and salaries are flagged, not invented.
+- `extraction/extractor.py`: system prompt that mirrors the labeling guidelines; one repair attempt on bad JSON, then a recorded failure (never a silent skip); the budget error is never swallowed.
+- `eval/metrics.py`: micro precision/recall/F1 and per-posting F1 for skills (spellings of one skill compare equal: k8s = Kubernetes), role-family accuracy, salary presence and value accuracy on yearly equivalents within 1%, failure rate, split tech / non-tech. Failed extractions count as empty predictions, so a model cannot look good by failing on hard postings.
+- `eval/run_eval.py`: runs the baseline or an LLM over the labeled postings of a split, resumable (appends each prediction and skips finished ones), optional `--blind-only` to score only labels made without suggestions; `extraction/list_models.py` lists chat models and prices from my account.
+**Accomplished (verified):**
+- 41 new tests (client, schema, extractor, metrics, runner) plus the labeling-tool changes; the full suite passes with no regressions.
+- The baseline path ran end to end through the real command line against throwaway labels.
+**Problems hit and fixed:**
+- My first saved label had no skills and the wrong family (an Applied AI posting filed as Data Engineering), and finished postings were hidden, so it could not be reopened; it would have skewed the dev metrics. Added a "Review labeled" dropdown that reopens any saved posting.
+**Remaining / next step:** I put `TOGETHER_API_KEY` in `.env` and label the dev postings. Then: list models and prices, bake-off of 2-3 models on the dev set (cost vs accuracy), pick one, run on the 150 test postings, write the failure analysis. After that: Elasticsearch, pgvector, MCP server, LangGraph agent, RAGAS, chat UI.
+
+### 2026-12-16 : Elasticsearch search serving the explorer; the embedding provider problem
+**What we did:** Put all postings in Elasticsearch, moved the explorer onto it, and prepared pgvector for meaning-based search.
+**How we did it:**
+- Compose: Elasticsearch 9.2 (single node, 1 GB heap, bound to localhost, security off for development) and the Postgres image swapped to `pgvector/pgvector:pg16` (same Postgres 16 data format; existing data and the Airflow database came through untouched).
+- `search/es.py` + `search/index_postings.py`: index mapping, a query builder that never uses `query_string` (user text is reduced to a safe alphabet and only goes into `match`/`multi_match`), NDJSON bulk loading over plain httpx, result mapping. All 123,849 postings indexed in 65 s; the document id is the job_id, so re-indexing overwrites.
+- Two search modes: a job-role search (every word must be in the title, whole phrase ranked higher) used by the explorer, and a free-text BM25 search over title and description (any word may match; found while wiring the searcher that the strict mode would match almost nothing for natural-language queries, so it was fixed test-first).
+- API: `ServingRepository` sends explorer searches to Elasticsearch and keeps the curated aggregates in Snowflake; an Elasticsearch outage is a clean 503; `SEARCH_BACKEND=snowflake` keeps the SQL path as a fallback.
+**Accomplished (verified):**
+- Explorer queries now take 16-80 ms instead of 1-5 s, and no longer wake the Snowflake warehouse (which also removes the trial-expiry risk for this feature). Relevance improved: a "data engineer" search now leads with postings titled Data Engineer. Match counts agree with the SQL version (differences come from whole-word matching versus substring matching).
+- Pointing the API at a dead Elasticsearch gives a 503 in 22 ms while the Snowflake-backed endpoints keep working.
+- Full test suite passes.
+**Problems hit and fixed:**
+- The first live comparison hit my already-running explorer on port 8000 (old code), not the new test server, which had failed to bind; the identical counts and slow times gave it away. Tests now run on a different port.
+- No embedding model on the Together account is serverless: `BAAI/bge-base-en-v1.5` and every other candidate returns "non-serverless" (dedicated endpoint, billed by the hour). Not used, to protect the credit balance.
+**Remaining / next step:** Decision needed on where embeddings come from (local model via an added library, a paid dedicated endpoint, or skipping vectors). The vector store, embedding job, hybrid ranking (reciprocal rank fusion) and retrieval metrics are already written and tested with fakes; only the embedding source is open. Then: retrieval evaluation (Hit@10, MRR), MCP server, LangGraph agent, RAGAS, chat UI.
+
+### 2026-12-16 : vectors, retrieval eval, MCP server, agent, agent eval, chat page
+**What we did:** Finished everything in Phase 2 that does not depend on the hand-labeled data: meaning-based search, its evaluation, an MCP server, a LangGraph agent, an agent evaluation, and a chat page. Skill extraction accuracy (the core of the phase) is NOT done: it needs the 200 labels.
+**How we did it:**
+- Embeddings: no Together model is serverless for embeddings (all "non-serverless", billed by the hour), so embeddings run locally with fastembed (`BAAI/bge-small-en-v1.5`, 384 dimensions, title plus the first 800 characters) into pgvector in the existing Postgres. All 111,121 non-repost postings embedded in 52 minutes at about 36 per second, at no cost.
+- Retrieval eval: for each of the 200 sampled postings an LLM wrote a realistic search (queries naming the title or the company are rejected); keyword, vector and hybrid (reciprocal rank fusion) were scored on whether the source posting is in the top 10. Keyword weight 0.3 chosen on queries 1-100, headline numbers on 101-200.
+- MCP server (`agent/mcp_server.py`, MCP SDK v2): `search_postings`, `list_role_families`, `top_companies` (and `semantic_search` when a searcher is supplied), with result caps; tools return ready-to-quote percentages.
+- Agent (`agent/graph.py`, LangGraph): model decides, tools run over MCP/stdio, model answers; bounded tool rounds, tool errors and bad arguments go back to the model instead of crashing, usage/cost/latency summed. The prompt forbids invented numbers and comparisons against data it did not retrieve.
+- Agent evaluation (`eval/agent_eval.py`): 19 questions with expected answers computed from the data, plus RAGAS faithfulness judged by a different model family.
+- Chat page (`/chat`, `POST /ask`): its own rate limit (6 a minute), a spending cap, the tool lookups shown under every answer, no HTML injection. The MCP connection lives in one dedicated owner task.
+**Accomplished (verified):**
+- Retrieval, 100 held-out queries, Hit@10 / MRR@10: keyword 23% / 0.110, vector 29% / 0.152, hybrid 30% / 0.143. The strict metric understates quality (misses are mostly near-duplicate postings); a posting with the same title appears in the top 10 for 25% (keyword) vs 38% (vector, hybrid).
+- Agent, 19 questions: correctness 0.95, RAGAS faithfulness 0.82 (judged on 18), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents.
+- 275 pytest tests pass. Live: `/ask` answered a real question through MCP over stdio in 5 s the first time, about 2-3 s after.
+- Written up in `docs/failure_analysis.md`.
+**Problems hit and fixes:**
+- Together listed prices for 78 chat models but only 23 are actually serverless; the cost guard now treats a $0 price as unknown, and `data/eval/serverless_models.json` records the probed list.
+- My first API key went into `.env.example` (which is committed) instead of `.env`; caught before any commit, moved to `.env`.
+- Reasoning models hid their answer inside the token limit: 600 wasted attempts (8 cents) before a circuit breaker was added.
+- The agent invented a comparison baseline (AWS "more than the general market" when its own numbers said otherwise); tools returned fractions that the model converted to percentages; one answer mixed data with an opinion the data cannot support. All in the failure analysis.
+- The second `/ask` request returned 500 (MCP connection opened in the first request's task); fixed with an owner task, with a regression test.
+- Equal-weight hybrid fusion was worse than vector alone.
+**Metrics / results:** see above and the Metrics table in the README.
+**Remaining / next step:** (1) I label the 50 dev and 150 test postings; (2) then: bake-off of 2-3 serverless models on the dev set (DeepSeek V4.1 Flash 1214, GLM 5.3 Flash, MiniMax M3.1 Flash, Qwen3.5 9B are candidates), the winner on the test set against the dictionary baseline, and the extraction failure analysis; (3) rerun the agent's skill answers on LLM-extracted skills for tech postings. Phase 2 is complete only after (2). Judge spend for RAGAS is not in the tracked-cost log: check the Together balance.
+
+### 2026-12-16 (Phase 2, labeling): switched to review mode
+**What we did:** Replaced write-from-scratch labeling with review of a model's draft, after the first hands-on use showed that typing every skill was the wrong job (the dictionary suggested one skill, "CPR", for a physical therapist posting, and the first labels were saved empty).
+**How we did it / decisions:**
+- `eval/make_drafts.py`: a model drafts skills, role family and salary for all 200 sampled postings, using the same extraction prompt and validation as the real extractor. Draft model: `stepfun-ai/Step-5`, chosen after trying three families on the same postings (Step-5, Reflection Beam, Kimi K3.1 Pro): all three gave sensible drafts, Step-5 was the most inclusive (easier to prune than to extend) and the cheapest (about a tenth of a cent each). It is from a family that is not among the models to be scored. 200 of 200 drafts parsed, 14.5 skills on average, $0.26.
+- Labeling tool rebuilt (`eval/label_app.py`, `eval/label.html`): skills are removable chips (x to remove, type and Enter to add, Alt+A for a selection), the family and salary are pre-selected, and an earlier saved label can be reopened from a dropdown. Every label saved from a draft records `assisted`, `draft_model` and `edited` (whether the human changed skills, family or salary).
+- Anchoring is the cost of this method, so: the draft model is refused by `eval.run_eval` (scoring it would grade it against its own errors), results will be described as scored against model-drafted, human-corrected labels, and the edited share is reported as a measure of how much the human disagreed with the draft.
+**Accomplished (verified):** 14 labeling-app tests (including draft, edited and assisted bookkeeping) and a stubbed-browser run of the page logic pass; the real app serves the first posting with its draft.
+**Remaining / next step:** I review the 200 drafts (about 2 hours). Then the bake-off on the dev labels with the serverless candidates other than Step-5, the winner on the test labels against the dictionary baseline, and the extraction failure analysis.
 
 ---
 

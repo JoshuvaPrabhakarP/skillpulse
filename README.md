@@ -1,6 +1,6 @@
 # SkillPulse
 
-A job-market intelligence platform: which kinds of roles, companies and job functions show up in job postings, and what do they pay? Phase 1 (the data pipeline and trend API) is built; the LLM skill extraction, search and agent come next.
+A job-market intelligence platform: which kinds of roles, companies and skills show up in job postings, and what do they pay? Phase 1 (the data pipeline and trend API) is built. Phase 2 (search, an MCP server and an agent that answers questions about the data) is mostly built; LLM skill extraction is waiting on hand-labeled data and is **not measured yet**.
 
 ## Architecture
 
@@ -13,13 +13,24 @@ flowchart LR
     CL --> Q{"Quality gate<br/>9 checks"}
     Q -->|pass| L["Load: Parquet to stage,<br/>COPY, MERGE"]
     L --> SF[("Snowflake<br/>RAW.POSTINGS")]
-    SF --> DBT["dbt: staging, role rules,<br/>star schema, tests"]
-    DBT --> M[("Marts: fact_postings,<br/>dim_company, dim_role,<br/>dim_job_function, aggregates")]
+    SF --> EX["Skill extraction<br/>keyword baseline, LLM next"]
+    EX --> DBT["dbt: staging, role rules,<br/>star schema, tests"]
+    DBT --> M[("Marts: fact_postings,<br/>dim_company, dim_role,<br/>aggregates")]
+    SF --> ES[("Elasticsearch<br/>text search, skill counts")]
+    SF -.->|"local embeddings"| PGV[("pgvector<br/>posting vectors")]
     M --> API["FastAPI<br/>cache + rate limit"]
+    ES --> API
+    API --> UI["Explorer page"]
+    API --> CH["Chat page: /ask"]
+    CH --> AG["LangGraph agent"]
+    AG -->|"MCP over stdio"| MCP["MCP server<br/>search + overview tools"]
+    MCP --> ES
+    MCP --> M
     AF{{"Airflow DAG<br/>daily, retries"}} -.orchestrates.-> RAW
     AF -.-> CL
     AF -.-> Q
     AF -.-> L
+    AF -.-> EX
     AF -.-> DBT
 ```
 
@@ -29,14 +40,17 @@ Every step is safe to re-run: the raw layer is insert-only on (Kafka partition, 
 
 | Metric | Value |
 |---|---|
-| Postings processed | 123,849 in one end-to-end Airflow run of about 3.5 minutes (Kafka to dbt marts) (the data spans 13 listing days: 9,527 per day on average, peak 33,721) |
+| Postings processed | 123,849 in one end-to-end Airflow run of about 7 minutes (Kafka to dbt marts, including skill extraction) (the data spans 13 listing days: 9,527 per day on average, peak 33,721) |
 | Replay producer throughput | about 10,100 messages/s unthrottled |
-| Data-quality checks | 37 of 38 pass; all 36 gating checks pass. The one warning is a known source-data issue: 7,990 job-function tag rows point to postings that are not in the dataset |
+| Data-quality checks | 47 of 48 pass (9 Spark checks, 39 dbt tests); all 46 gating checks pass. The one warning is a known source-data issue: 7,990 job-function tag rows point to postings that are not in the dataset |
 | API latency, cached (normal path) | p50 28 ms, **p95 34 ms**, p99 100 ms; 650 requests/s, 0 errors out of 3,000 |
 | API latency, uncached (every request queries Snowflake) | p50 785 ms, **p95 1,531 ms**, p99 3.4 s; 0 errors out of 300 |
 | First request after the warehouse suspends | about 3.4 s |
-| Tests | 92 pytest tests, 6 DAG-integrity tests (run inside the Airflow container), 29 dbt tests |
-| Extraction accuracy, retrieval Hit@10 / MRR | Phase 2, not measured yet |
+| Tests | 275 pytest tests, 6 DAG-integrity tests (run inside the Airflow container), 39 dbt tests |
+| Explorer search latency (Elasticsearch) | 16-80 ms per query, no warehouse wake-up |
+| Retrieval, 100 held-out queries | Hit@10 / MRR@10: keyword 23% / 0.110, vector 29% / 0.152, hybrid 30% / 0.143 (strict: the exact source posting; see docs/failure_analysis.md) |
+| Agent, 19 questions | correctness 0.95, faithfulness 0.82 (RAGAS, 18 judged), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents total |
+| Skill extraction accuracy (LLM vs the dictionary baseline) | **not measured yet**: needs the 200 hand-labeled postings |
 
 The load test ran on the same machine as the API, so absolute numbers are indicative.
 
@@ -48,8 +62,12 @@ The load test ran on the same machine as the API, so absolute numbers are indica
 | `GET /roles` | the 16 role families with posting counts, median salary and remote share |
 | `GET /roles/{slug}/functions?limit=` | the most common LinkedIn job-function tags on postings in that role family |
 | `GET /roles/{slug}/companies?limit=` | the companies posting the most in that role family |
+| `GET /explore?role=&salary_min=&salary_max=&skills=&limit=` | postings whose title has every word of `role`, within a yearly salary range and naming every skill in `skills`; plus the skills those postings name most often |
+| `POST /ask` | ask the agent a question about the postings; returns the answer, the tool lookups behind it, cost and latency. Limited to 6 questions a minute per client and a total spending cap |
+| `GET /chat` | the chat page; the lookups behind each answer are listed under it |
+| `GET /explorer` | the explorer page: filters on top, matching postings on the left, the skills they ask for on the right; click any skill to filter by it |
 
-Role slugs come from `/roles` (for example `data-engineering`, `devops-cloud-sre`). Requests are limited per client with a token bucket and answer `429` with `Retry-After`. Results are cached for 5 minutes.
+Role slugs come from `/roles` (for example `data-engineering`, `devops-cloud-sre`). Requests are limited per client with a token bucket and answer `429` with `Retry-After`. Results are cached for 5 minutes. The explorer is served by Elasticsearch (a job-role search matches every word in the title) and excludes re-posts, so one company re-posting identical text cannot dominate the counts, and a salary filter keeps only the postings that state a salary.
 
 ## Run it
 
@@ -61,9 +79,16 @@ docker compose up -d            # Kafka, Postgres, Airflow (http://localhost:808
 # trigger the skillpulse_pipeline DAG in Airflow, or run the steps by hand:
 .venv/bin/python -m spark.raw_ingest && .venv/bin/python -m spark.clean
 .venv/bin/python -m spark.quality && .venv/bin/python -m spark.snowflake_load
+.venv/bin/python -m extraction.extract_skills            # skills per posting, about 3 minutes
 set -a; . ./.env; set +a; DBT_PROFILES_DIR=dbt .venv/bin/dbt seed --project-dir dbt   # once
 DBT_PROFILES_DIR=dbt .venv/bin/dbt build --project-dir dbt --exclude resource_type:seed
-.venv/bin/uvicorn api.main:app --port 8000
+.venv/bin/python -m search.index_postings --recreate       # Elasticsearch: all postings, about a minute
+.venv/bin/python -m search.embed_postings                # local embeddings into pgvector, about 50 minutes on a laptop CPU
+set -a; . ./.env; set +a                                 # the API and the MCP server read their settings from the environment
+.venv/bin/uvicorn api.main:app --port 8000               # then open http://localhost:8000/explorer or /chat
+.venv/bin/python -m agent.run "What skills do data engineer postings ask for most?"   # the agent from the command line
+.venv/bin/python -m eval.retrieval_eval generate && .venv/bin/python -m eval.retrieval_eval run
+.venv/bin/python -m eval.agent_eval                      # needs TOGETHER_API_KEY in .env; costs a few cents
 .venv/bin/pytest
 ```
 
@@ -75,9 +100,10 @@ Things to know before reading the numbers:
 - The file holds 123,849 postings listed between 2024-03-24 and 2024-04-20 on only 13 distinct days, so this is a snapshot by role, company and function, not a long-term trend.
 - It covers all industries; about 7% of postings fall in a tech role family.
 - Role families come from title keyword rules (`dbt/seeds/role_family_rules.csv`, checked against a 34-title golden set). They are heuristics: some titles are misfiled, and 44% land in "Other".
+- The explorer's skills come from a keyword dictionary of about 200 known skills (the baseline extractor): it finds at least one skill in 50% of postings and 163 distinct skills, and it cannot see skills it does not know. An LLM extractor, measured against 200 hand-labeled postings, is the Phase 2 replacement.
 - The dataset's own "skills" are LinkedIn's 35 job-function categories (such as "Information Technology" or "Sales"). They are not skills like Kafka or Python, so the API serves them as job functions. Real skill extraction is Phase 2.
 - About 10% of postings are reposts of identical text; they are flagged (`is_repost`) and kept.
-- Salary is USD only, annualized, and nulled outside 10,000-1,000,000 a year; about 29% of postings have a usable salary.
+- Salary is USD only, annualized, and nulled outside 10,000-1,000,000 a year or when the range is wider than 3x (data errors such as $10,000 to $500,000); about 29% of postings have a usable salary.
 
 ## Status
 
@@ -85,7 +111,7 @@ Build started 2026-12-15.
 
 **Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
 
-Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
+Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
 
 ## License
 
