@@ -1,0 +1,47 @@
+# Data and lake output (large, regenerable)
+data/*
+!data/.gitkeep
+*.parquet
+spark-warehouse/
+metastore_db/
+derby.log
+_delta_log/
+checkpoints/
+
+# Secrets and env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+secrets/
+*.tfvars
+*.tfstate*
+.terraform/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# dbt / Airflow artifacts
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+airflow/logs/
+airflow/airflow.db
+
+# Node (Phase 3)
+node_modules/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
