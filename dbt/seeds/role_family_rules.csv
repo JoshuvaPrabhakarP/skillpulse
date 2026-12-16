@@ -1,0 +1,17 @@
+priority,role_family,is_tech_family,pattern
+0,Sales,false,sales (rep|executive|associate|representative|manager|director|consultant)|inside sales|outside sales|account executive|salesperson|salesman
+1,Machine Learning / AI,true,machine learning|(^|[^a-z])(ml|ai|nlp)([^a-z]|$)|artificial intelligence|deep learning|computer vision
+2,Data Engineering,true,data engineer|data architect|(^|[^a-z])etl([^a-z]|$)|data warehouse|analytics engineer|big data|data pipeline|database (engineer|administrator|developer)|(^|[^a-z])dba([^a-z]|$)
+3,Data Science,true,data scien
+4,Data Analytics / BI,true,data analy|business intelligence|(^|[^a-z])bi (analyst|developer|engineer)|analytics|reporting analyst
+5,DevOps / Cloud / SRE,true,devops|site reliability|(^|[^a-z])sre([^a-z]|$)|cloud|platform engineer|infrastructure engineer|systems engineer|systems administrator|network engineer
+6,Security,true,cyber|security engineer|security analyst|information security|infosec
+7,QA / Test Automation,true,(^|[^a-z])qa([^a-z]|$)|quality assurance engineer|sdet|test engineer|automation engineer|software tester
+8,Software Engineering,true,software|programmer|(web|application|mobile|java|python|game|ios|android|[.]net|salesforce|wordpress) (developer|engineer)|full[- ]?stack|front[- ]?end|back[- ]?end
+9,Healthcare,false,nurse|(^|[^a-z])(rn|lpn|lvn|cna)([^a-z]|$)|physician|therapist|clinical|medical|dental|pharmac|caregiver
+10,Sales,false,sales|account executive|business development|account manager
+11,Customer Service,false,customer (service|support|success)|call center
+12,Retail & Food Service,false,cashier|barista|cook|server|retail|store (manager|associate)|restaurant|crew member|team member
+13,Management & Operations,false,manager|director|supervisor|operations
+14,Finance & Accounting,false,accountant|accounting|financial|finance|bookkeep|auditor
+15,Trades & Logistics,false,driver|warehouse|technician|mechanic|electrician|welder|maintenance|forklift|delivery

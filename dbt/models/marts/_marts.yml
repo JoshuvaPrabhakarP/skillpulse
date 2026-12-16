@@ -1,0 +1,59 @@
+version: 2
+
+models:
+  - name: dim_company
+    columns:
+      - name: company_id
+        tests: [unique, not_null]
+      - name: company_name
+        tests: [not_null]
+  - name: dim_role
+    columns:
+      - name: role_family
+        tests: [unique, not_null]
+  - name: dim_job_function
+    columns:
+      - name: function_code
+        tests: [unique, not_null]
+  - name: fact_postings
+    description: One row per job posting.
+    columns:
+      - name: job_id
+        tests: [unique, not_null]
+      - name: company_id
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_company'), field: company_id}
+      - name: role_family
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_role'), field: role_family}
+      - name: listed_date
+        tests: [not_null]
+      - name: work_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: [FULL_TIME, PART_TIME, CONTRACT, TEMPORARY, INTERNSHIP, VOLUNTEER, OTHER]
+  - name: bridge_posting_job_function
+    columns:
+      - name: job_id
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('fact_postings'), field: job_id}
+      - name: function_code
+        tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_job_function'), field: function_code}
+  - name: agg_role_summary
+    columns:
+      - name: role_family
+        tests: [unique, not_null]
+  - name: agg_function_by_role
+    columns:
+      - name: pct_of_role_postings
+        tests: [not_null]

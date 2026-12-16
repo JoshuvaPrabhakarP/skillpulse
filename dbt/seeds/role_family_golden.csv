@@ -1,0 +1,35 @@
+golden_id,title,expected_family
+1,Senior Software Engineer,Software Engineering
+2,Full Stack Developer,Software Engineering
+3,Java Developer,Software Engineering
+4,Back End Engineer,Software Engineering
+5,Data Engineer - Remote,Data Engineering
+6,Senior Analytics Engineer,Data Engineering
+7,ETL Developer,Data Engineering
+8,Staff Data Scientist,Data Science
+9,Machine Learning Scientist,Machine Learning / AI
+10,AI Engineer,Machine Learning / AI
+11,Business Intelligence Analyst,Data Analytics / BI
+12,Data Analyst,Data Analytics / BI
+13,DevOps Engineer,DevOps / Cloud / SRE
+14,Cloud Infrastructure Engineer,DevOps / Cloud / SRE
+15,Network Engineer,DevOps / Cloud / SRE
+16,Cybersecurity Engineer,Security
+17,QA Automation Engineer,QA / Test Automation
+18,Test Engineer,QA / Test Automation
+19,Registered Nurse - RN - LTAC,Healthcare
+20,Assistant Store Manager,Retail & Food Service
+21,Restaurant General Manager,Retail & Food Service
+22,Sales Manager,Sales
+23,Customer Service Manager,Customer Service
+24,Operations Manager,Management & Operations
+25,Staff Accountant,Finance & Accounting
+26,Truck Driver,Trades & Logistics
+27,Real Estate Developer,Other
+28,Civil Engineer,Other
+29,Marketing Coordinator,Other
+30,Paralegal,Other
+31,Inside Sales Representative - Software As Service (SAAS),Sales
+32,Software Sales Executive,Sales
+33,Salesforce Developer,Software Engineering
+34,Azure Data Architect,Data Engineering

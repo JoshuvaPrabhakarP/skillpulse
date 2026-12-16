@@ -1,0 +1,34 @@
+name: skillpulse
+version: "1.0.0"
+config-version: 2
+profile: skillpulse
+
+model-paths: ["models"]
+# job_skills.csv (213k rows, CC BY-SA dataset) stays in the gitignored data/ folder; run with --select
+seed-paths: ["seeds", "../data/raw/jobs"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+# dbt-snowflake has no session-parameter setting, and the account default is America/Los_Angeles.
+# threads: 1 (profiles.yml) keeps every query on the one session this hook configures.
+on-run-start:
+  - "alter session set timezone = 'UTC'"
+
+models:
+  skillpulse:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  skillpulse:
+    +schema: null
+    job_skills:
+      +column_types: {job_id: "number(38,0)", skill_abr: "varchar"}
+    role_family_rules:
+      +column_types: {priority: "number(38,0)", role_family: "varchar", is_tech_family: "boolean", pattern: "varchar"}
+    job_function_names:
+      +column_types: {function_code: "varchar", function_name: "varchar"}

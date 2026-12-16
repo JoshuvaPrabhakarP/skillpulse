@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: raw
+    database: SKILLPULSE
+    schema: RAW
+    description: Cleaned postings loaded by the Airflow pipeline (spark.snowflake_load).
+    tables:
+      - name: postings
+        columns:
+          - name: job_id
+            tests: [unique, not_null]
+          - name: title
+            tests: [not_null]
