@@ -77,8 +77,8 @@ def assemble_rows(items, labels, predictions, split="all", blind_only=False):
 
 
 def drafted_by(labels):
-    """Models whose drafts the human corrected into labels. Scoring one of them would grade it against its own errors."""
-    return {l["draft_model"] for l in labels.values() if l.get("draft_model")}
+    """Models whose drafts or reviews went into the labels. Scoring one of them would grade it against its own errors."""
+    return {l[k] for l in labels.values() for k in ("draft_model", "reviewer_model") if l.get(k)}
 
 
 def load_prices(listing, kinds=("chat",)):

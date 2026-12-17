@@ -41,16 +41,17 @@ class ExtractionResult:
 
 
 class LLMExtractor:
-    def __init__(self, client, model, response_format=None, max_chars=12000, max_tokens=800, tag=None):
+    def __init__(self, client, model, response_format=None, max_chars=12000, max_tokens=800, tag=None,
+                 system_prompt=SYSTEM_PROMPT):
         self.client, self.model, self.response_format = client, model, response_format
-        self.max_chars, self.max_tokens, self.tag = max_chars, max_tokens, tag
+        self.max_chars, self.max_tokens, self.tag, self.system_prompt = max_chars, max_tokens, tag, system_prompt
 
     def _user_message(self, posting):
         text = (posting.get("description") or "")[: self.max_chars]
         return {"role": "user", "content": f"Job title: {posting.get('title') or ''}\n\nPosting:\n{text}"}
 
     def extract(self, posting):
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}, self._user_message(posting)]
+        messages = [{"role": "system", "content": self.system_prompt}, self._user_message(posting)]
         out = ExtractionResult(job_id=posting["job_id"], ok=False)
         for attempt in (1, 2):                      # one repair attempt, then a recorded failure
             try:
