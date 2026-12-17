@@ -22,6 +22,34 @@ resource "google_artifact_registry_repository" "images" {
   depends_on    = [google_project_service.apis]
 }
 
+# The identity the cluster's machines run as. A new project's default machine identity has no permissions, so pulling our own
+# image from the registry failed; this one has exactly what nodes need (read images, write logs and metrics) and nothing else.
+resource "google_service_account" "nodes" {
+  account_id   = "skillpulse-nodes"
+  display_name = "SkillPulse GKE nodes"
+  depends_on   = [google_project_service.apis]
+}
+
+resource "google_artifact_registry_repository_iam_member" "nodes_can_pull" {
+  repository = google_artifact_registry_repository.images.name
+  location   = google_artifact_registry_repository.images.location
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.nodes.email}"
+}
+
+resource "google_project_iam_member" "nodes" {
+  for_each = toset([
+    "roles/logging.logWriter",
+    "roles/monitoring.metricWriter",
+    "roles/monitoring.viewer",
+    "roles/stackdriver.resourceMetadata.writer",
+    "roles/autoscaling.metricsWriter",
+  ])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.nodes.email}"
+}
+
 # Autopilot: Google manages the nodes and bills per pod request, so there is no idle node pool to pay for.
 resource "google_container_cluster" "main" {
   name                = var.cluster_name
@@ -31,7 +59,17 @@ resource "google_container_cluster" "main" {
   release_channel {
     channel = "REGULAR"
   }
-  depends_on = [google_project_service.apis]
+  cluster_autoscaling {
+    auto_provisioning_defaults {
+      service_account = google_service_account.nodes.email
+      oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
+    }
+  }
+  depends_on = [
+    google_project_service.apis,
+    google_artifact_registry_repository_iam_member.nodes_can_pull,
+    google_project_iam_member.nodes,
+  ]
 }
 
 # A static global address, so the URL survives deleting and recreating the cluster.

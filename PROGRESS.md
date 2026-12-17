@@ -287,8 +287,8 @@
 ### Remaining to do
 - [x] Decision: no React/Node. The explorer (plain HTML served by FastAPI) was chosen as the final UI and tagged `explorer-v1`; React and Node are therefore not claimed
 - [~] Dockerize all services: API/agent/MCP image done (`Dockerfile`, 425 MB, compose profile `app`); Airflow already has its own image; Kafka, Postgres and Elasticsearch use official images
-- [ ] Terraform for cloud resources
-- [ ] Kubernetes deployment
+- [x] Terraform for cloud resources (GKE Autopilot, registry, static IP, node identity)
+- [x] Kubernetes deployment (live on GKE, HTTPS, network policy)
 - [x] GitHub Actions CI with pytest, dbt parse and an image smoke test (green on first run; CD comes with the deployment)
 - [ ] OpenTelemetry, Prometheus, Grafana dashboard
 - [ ] Live demo URL, demo video, final README with metrics table
@@ -326,6 +326,17 @@
 - Behind Google's load balancer every visitor would look like the same address to the rate limiter; the client address is now taken from the trusted end of `X-Forwarded-For` (two hops), so a forged header cannot choose the address (test-first).
 **Accomplished (verified):** manifests and the client-address logic pass their tests; `terraform plan` is clean.
 **Remaining / next step:** run `terraform apply` (creates billable resources, about $2.60 a day), then `deploy/deploy.sh` and `deploy/load_data.sh`, verify the public URL, and then Prometheus/Grafana, OpenTelemetry and the demo video.
+
+### 2026-12-17 (Phase 3, step 3.5, part 2): deployed to Google Cloud
+**What we did:** Created the infrastructure, deployed the serving layer to GKE and verified it end to end on a public HTTPS address.
+**How we did it:** `terraform apply` (7 resources, 4 min 17 s), `deploy/deploy.sh` (image pushed to Artifact Registry, key stored as a cluster Secret, manifests applied), `deploy/load_data.sh` (123,849 postings copied through a port-forward in 7 min 22 s, no warehouse credentials in the cloud).
+**Accomplished (verified on the public address `https://skillpulse.8.233.85.150.nip.io`):** explorer page and search work over HTTPS with an active Google-managed certificate; HTTP redirects to HTTPS; the chat answers correctly; five questions in a row from one visitor return 200, 200, 200, 429, 429, so the per-visitor rate limit works behind Google's load balancer; the in-cluster search takes 0.6 s and `/roles` 1.3 s on a cold start.
+**Problems hit and fixes:**
+- Pods stuck in `ImagePullBackOff`: a new project's default machine identity has no permissions, so the nodes could not read our own registry. Fixed with a dedicated least-privilege node identity in Terraform (image reader, log and metric writers).
+- Setting that identity on the running cluster did not help: Autopilot reuses the machine template of an existing node pool, even for newly created machines. The cluster was recreated with the identity set from the start (Kubernetes side removed first so its load balancer was cleaned up; nothing lost, no data loaded yet). Lesson recorded in `deploy/README.md`.
+- First attempts to refresh the machines (deleting the pod, scaling to zero, cordoning) all failed for the same reason; recreating was faster than any workaround.
+**Metrics / results:** about $0.11 an hour while running (about $2.60 a day); trial credit $300.
+**Remaining / next step:** Prometheus metrics and a Grafana dashboard (3.3), the demo video and final README (3.7), then tear the cluster down to save credit. The cluster is currently running.
 
 ---
 

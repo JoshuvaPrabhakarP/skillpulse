@@ -34,6 +34,16 @@ deploy/load_data.sh                                    # copies the local postin
 The first run prints the address (`https://skillpulse.<ip>.nip.io`). The managed certificate can take 15 to 60 minutes to
 become active; until then HTTPS shows a certificate error.
 
+## Lessons from the first deployment
+- A new project's default machine identity has **no permissions**, so the cluster could not even pull our own image
+  (`ImagePullBackOff`, "failed to fetch oauth token"). Terraform now creates a dedicated identity for the nodes with only what
+  they need (read images, write logs and metrics).
+- That identity must be set **when the cluster is created**: Autopilot reuses the machine template of an existing node pool, so
+  changing it later did not reach the running machines and the cluster had to be recreated (4 minutes; nothing was lost
+  because no data was loaded yet).
+- Loading the postings through a port-forward took 7 minutes for 123,849 documents; the managed HTTPS certificate was active
+  within minutes, not the 15 to 60 the documentation warns about.
+
 ## Safety notes
 - The model key is read from `.env` into a cluster Secret by `deploy.sh`; it is not in Terraform state or in git.
 - The public chat costs real money per question, so it is limited to 6 questions a minute per visitor (the visitor's address is

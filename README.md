@@ -96,6 +96,10 @@ set -a; . ./.env; set +a                                 # the API and the MCP s
 
 `docker compose --profile app up -d api` builds and starts the API (REST endpoints, explorer, chat page, agent and MCP server) from the `Dockerfile`. It needs only Elasticsearch (and `TOGETHER_API_KEY` for the chat): every endpoint, including the role, job-function and company overviews, is answered from the search index, so a deployment needs no warehouse. `API_BACKEND=mixed` or `snowflake` bring the warehouse back for those overviews. GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and `dbt parse`, and builds the image and checks that it starts, on every push. A fresh clone without the dataset needs an empty `data/raw/jobs/job_skills.csv` (header `job_id,skill_abr`) for dbt to parse; the real file comes from the Kaggle download.
 
+## Cloud deployment
+
+The serving layer runs on Google Kubernetes Engine (Autopilot), created with Terraform: Elasticsearch plus the API (explorer, chat, agent, MCP server), behind HTTPS with a managed certificate and a per-visitor rate limit. While the cluster is up it answers at `https://skillpulse.8.233.85.150.nip.io/explorer`; to save credits the cluster is torn down between demos (`deploy/teardown.sh`) and recreated in about 20 minutes with `terraform apply`, `deploy/deploy.sh` and `deploy/load_data.sh`. See `deploy/README.md` for the architecture, cost (about $2.60 a day while running) and what went wrong the first time.
+
 ## Data
 
 [LinkedIn Job Postings (2023-2024)](https://www.kaggle.com/datasets/arshkon/linkedin-job-postings) by Arsh Koneru, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The postings were scraped from LinkedIn, so LinkedIn's terms may also apply; the raw data is not redistributed in this repo (`data/` is gitignored).
