@@ -34,6 +34,14 @@ deploy/load_data.sh                                    # copies the local postin
 The first run prints the address (`https://skillpulse.<ip>.nip.io`). The managed certificate can take 15 to 60 minutes to
 become active; until then HTTPS shows a certificate error.
 
+## Checking everything
+```bash
+deploy/check.sh            # about a minute: live site, cluster, monitoring, CI, repository, cost
+deploy/check.sh --tests    # plus the full test suite (about 90 seconds more)
+deploy/check.sh --chat     # plus one real chat question (a fraction of a cent)
+```
+It prints PASS or FAIL for each check and exits with an error if any fails.
+
 ## Looking at the dashboards
 Prometheus, Grafana and Tempo are internal; reach them through a tunnel:
 ```bash
