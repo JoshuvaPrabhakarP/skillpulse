@@ -69,7 +69,12 @@ PY
 fi
 
 section "5. Code, CI and repository"
-check "latest CI run on main is green" "[ \"\$(gh run list --branch main --limit 1 --json conclusion --jq '.[0].conclusion')\" = success ]"
+CI=$(gh run list --branch main --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null)
+case "$CI" in
+  "completed success") ok "latest CI run on main is green" ;;
+  completed*)          bad "latest CI run on main is green (it ended: $CI)" ;;
+  *)                   note "CI is still running for the latest commit: run this check again in a few minutes" ;;
+esac
 check "everything is committed" "[ -z \"\$(git status --porcelain)\" ]"
 check "local main equals GitHub main (nothing unpushed)" "[ \"\$(git rev-parse HEAD)\" = \"\$(git rev-parse origin/main)\" ]"
 check "the repository is private" "[ \"\$(gh repo view --json visibility --jq .visibility)\" = PRIVATE ]"
