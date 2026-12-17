@@ -1,0 +1,42 @@
+# Deploying SkillPulse to Google Cloud (GKE)
+
+Only the **serving layer** runs in the cloud: Elasticsearch (the postings index) and the API (REST endpoints, explorer, chat,
+agent and MCP server). The batch pipeline (Kafka, Spark, Airflow, Snowflake, dbt) stays local; its output reaches the cloud as
+a copy of the Elasticsearch index, so **no warehouse credentials ever enter the cluster**.
+
+## What gets created (`deploy/terraform`)
+| Resource | Why |
+|---|---|
+| GKE Autopilot cluster | Google manages the nodes and bills per pod, so there is no idle node pool |
+| Artifact Registry repository | holds the API image |
+| Global static IP | the URL survives deleting and recreating the cluster |
+| Project services | Kubernetes Engine, Compute, Artifact Registry, Secret Manager (already enabled; Terraform adopts them) |
+
+Kubernetes (`deploy/k8s`): Elasticsearch (one node, 10 GB disk, reachable only from the API through a network policy), the API
+(one replica: the rate limiter and the spending cap live in the process), and a public HTTPS entry point with a Google-managed
+certificate for `skillpulse.<ip>.nip.io`.
+
+## Cost
+Running, about **$0.11 an hour: roughly $2.60 a day** (Elasticsearch pod about $0.06/h, API pod about $0.03/h, load balancer
+about $0.025/h, disk about $1 a month; Autopilot's cluster fee is covered by the monthly free-tier credit). The $300 trial credit
+covers about three and a half months of continuous running, or far longer if the cluster only exists around demos.
+`deploy/teardown.sh` removes everything that costs money.
+
+## Steps
+```bash
+cd deploy/terraform
+terraform init
+terraform apply -var project_id=YOUR_PROJECT_ID        # review the plan first: 7 resources, takes about 10 minutes
+cd ../..
+deploy/deploy.sh                                       # builds and pushes the image, creates the secret, applies the manifests
+deploy/load_data.sh                                    # copies the local postings index into the cluster
+```
+The first run prints the address (`https://skillpulse.<ip>.nip.io`). The managed certificate can take 15 to 60 minutes to
+become active; until then HTTPS shows a certificate error.
+
+## Safety notes
+- The model key is read from `.env` into a cluster Secret by `deploy.sh`; it is not in Terraform state or in git.
+- The public chat costs real money per question, so it is limited to 6 questions a minute per visitor (the visitor's address is
+  read from the load balancer's header, counting from the trusted end so it cannot be forged) and stops at `AGENT_BUDGET_USD`
+  ($2.00 per pod lifetime).
+- Elasticsearch has no authentication; it is protected by the network policy and is never exposed publicly.

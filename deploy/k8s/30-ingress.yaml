@@ -1,0 +1,41 @@
+# Public HTTPS entry point on the static address, with a Google-managed certificate for a nip.io name that points at it.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: skillpulse-cert
+  namespace: skillpulse
+spec:
+  domains:
+    - ${HOST}
+---
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: skillpulse-frontend
+  namespace: skillpulse
+spec:
+  redirectToHttps:
+    enabled: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: skillpulse
+  namespace: skillpulse
+  annotations:
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.global-static-ip-name: ${STATIC_IP_NAME}
+    networking.gke.io/managed-certificates: skillpulse-cert
+    networking.gke.io/v1beta1.FrontendConfig: skillpulse-frontend
+spec:
+  rules:
+    - host: ${HOST}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80

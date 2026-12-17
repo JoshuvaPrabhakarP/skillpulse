@@ -317,6 +317,16 @@
 **Accomplished (verified):** the tests pass (`pytest`), the rebuilt image serves everything from Elasticsearch alone, and `gcloud` is authenticated against the project with billing enabled.
 **Remaining / next step:** 3.5 Terraform and Kubernetes on GKE (cluster, registry, secrets, Elasticsearch, API, an indexing job that loads the postings, a public address); 3.3 Prometheus, Grafana and OpenTelemetry; 3.7 demo video. The pipeline (Kafka, Spark, Airflow, Snowflake, dbt) stays a local batch system; the cloud holds only the serving layer.
 
+### 2026-12-17 (Phase 3, step 3.5, part 1): the deployment is written, tested and planned; nothing created yet
+**What we did:** Wrote everything needed to run the serving layer on Google Cloud, and previewed it without creating anything.
+**How we did it:**
+- Terraform (`deploy/terraform`): a GKE Autopilot cluster, an Artifact Registry repository, a static global IP and the four Google services. `terraform validate` passes and `terraform plan` shows 7 resources to create, 0 to change or destroy.
+- Kubernetes (`deploy/k8s`): Elasticsearch StatefulSet with a 10 GB disk, the API Deployment (non-root, probes, equal requests and limits, the model key from a Secret), HTTPS ingress with a Google-managed certificate for a nip.io name, and a network policy so only the API can reach Elasticsearch. Static tests check the wiring (selectors match pods, no inline secrets, JVM heap leaves room for off-heap memory, only the API is public).
+- Scripts: `deploy/deploy.sh` (build, push, create the Secret from `.env`, apply), `deploy/load_data.sh` (copy the local index into the cluster through a port-forward, so no warehouse credentials enter the cloud), `deploy/teardown.sh` (removes the Kubernetes-created load balancer and disk first, then runs `terraform destroy`; a bare destroy would leave them behind).
+- Behind Google's load balancer every visitor would look like the same address to the rate limiter; the client address is now taken from the trusted end of `X-Forwarded-For` (two hops), so a forged header cannot choose the address (test-first).
+**Accomplished (verified):** manifests and the client-address logic pass their tests; `terraform plan` is clean.
+**Remaining / next step:** run `terraform apply` (creates billable resources, about $2.60 a day), then `deploy/deploy.sh` and `deploy/load_data.sh`, verify the public URL, and then Prometheus/Grafana, OpenTelemetry and the demo video.
+
 ---
 
 ## Session entry template

@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from api.cache import CachedRepository
+from api.clientip import client_ip
 from api.ratelimit import TokenBucketLimiter
 from api.repository import SearchUnavailable, build_default_repository
 from api.schemas import CompanyCount, ExploreResponse, FunctionCount, Role
@@ -50,7 +51,7 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
         if request.url.path == "/health":       # liveness probes must never be throttled
             return await call_next(request)
         # behind a proxy this would be X-Forwarded-For; here the direct peer is the client
-        allowed, retry_after = limiter.allow(request.client.host if request.client else "unknown")
+        allowed, retry_after = limiter.allow(client_ip(request))
         if not allowed:
             return JSONResponse({"detail": "rate limit exceeded"}, status_code=429,
                                 headers={"Retry-After": str(max(1, round(retry_after + 0.499)))})
@@ -110,7 +111,7 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
         text = body.question.strip()
         if not text:
             raise HTTPException(status_code=422, detail="the question is empty")
-        allowed, retry_after = asker.allow(request.client.host if request.client else "unknown")
+        allowed, retry_after = asker.allow(client_ip(request))
         if not allowed:
             return JSONResponse({"detail": "too many questions"}, status_code=429,
                                 headers={"Retry-After": str(max(1, round(retry_after + 0.499)))})

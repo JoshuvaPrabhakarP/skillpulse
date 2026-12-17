@@ -174,6 +174,19 @@ class ElasticClient:
         body.update(_source=False, aggs={}, track_total_hits=False)
         return [int(h["_id"]) for h in self.search(body)["hits"]["hits"]]
 
+    def scan(self, batch=1000):
+        """Yield every document (_source) in batches, using a scroll cursor that is always released."""
+        first = self._check(self._http.post(f"/{INDEX}/_search", params={"scroll": "5m"},
+                                            json={"size": batch, "sort": ["_doc"], "query": {"match_all": {}}}))
+        scroll_id, hits = first["_scroll_id"], first["hits"]["hits"]
+        try:
+            while hits:
+                yield [h["_source"] for h in hits]
+                page = self._check(self._http.post("/_search/scroll", json={"scroll": "5m", "scroll_id": scroll_id}))
+                scroll_id, hits = page["_scroll_id"], page["hits"]["hits"]
+        finally:
+            self._http.request("DELETE", "/_search/scroll", json={"scroll_id": scroll_id})
+
     def describe(self, ids):
         """Short descriptions of postings by job_id, in the order asked; unknown ids are skipped."""
         if not ids:

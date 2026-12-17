@@ -165,3 +165,40 @@ def test_the_client_runs_the_three_aggregate_queries():
     es = ElasticClient("http://es:9200", transport=httpx.MockTransport(handler))
     assert es.roles() == [] and es.functions("Sales", 5) == [] and es.companies("Sales", 5) == []
     assert paths == ["/postings/_search"] * 3
+
+
+def test_scanning_pages_through_every_document_with_a_scroll_and_cleans_up():
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/postings/_search":
+            return httpx.Response(200, json={"_scroll_id": "s1", "hits": {"hits": [{"_source": {"job_id": 1}}, {"_source": {"job_id": 2}}]}})
+        if request.url.path == "/_search/scroll" and request.method == "POST":
+            n = sum(1 for m, p in calls if p == "/_search/scroll" and m == "POST")
+            hits = [{"_source": {"job_id": 3}}] if n == 1 else []
+            return httpx.Response(200, json={"_scroll_id": "s2", "hits": {"hits": hits}})
+        return httpx.Response(200, json={})                                     # DELETE /_search/scroll
+
+    es = ElasticClient("http://es:9200", transport=httpx.MockTransport(handler))
+    batches = list(es.scan(batch=2))
+    assert [[d["job_id"] for d in b] for b in batches] == [[1, 2], [3]]
+    assert ("DELETE", "/_search/scroll") in calls                               # the server-side cursor is released
+
+
+def test_copy_index_moves_every_document_and_reports_the_count():
+    from search.copy_index import copy_index
+
+    class Source:
+        def scan(self, batch): yield [dict(job_id=1), dict(job_id=2)]; yield [dict(job_id=3)]
+
+    class Dest:
+        def __init__(self): self.docs, self.refreshed, self.created = [], False, None
+        def create_index(self, recreate=False): self.created = recreate
+        def bulk(self, docs): self.docs += docs; return len(docs)
+        def refresh(self): self.refreshed = True
+        def count(self): return len(self.docs)
+
+    dest = Dest()
+    assert copy_index(Source(), dest, recreate=True) == 3
+    assert [d["job_id"] for d in dest.docs] == [1, 2, 3] and dest.created is True and dest.refreshed
