@@ -15,6 +15,7 @@ from api.cache import CachedRepository
 from api.clientip import client_ip
 from api.logs import setup_logging
 from api.metrics import Metrics, serve_metrics
+from api.tracing import setup_tracing
 from api.ratelimit import TokenBucketLimiter
 from api.repository import SearchUnavailable, build_default_repository
 from api.schemas import CompanyCount, ExploreResponse, FunctionCount, Role
@@ -47,6 +48,7 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None, metr
                   description="Job-market trends from the SkillPulse warehouse (snapshot: 2024-03-24 to 2024-04-20).")
     if repository is None:
         repository = build_default_repository()
+    setup_tracing(app)
     repo = repository
     if isinstance(repository, CachedRepository):
         repository.on_result = lambda hit: metrics.cache.labels(result="hit" if hit else "miss").inc()

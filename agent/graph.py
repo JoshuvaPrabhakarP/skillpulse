@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from opentelemetry import trace
 
 SYSTEM_PROMPT = """You are SkillPulse, an analyst who answers questions about a dataset of job postings using tools.
 
@@ -76,14 +77,28 @@ class State(TypedDict):
     answer: str
 
 
+def _is_error(content):
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "error" in data
+
+
 def _truncate(text, limit):
     return text if len(text) <= limit else text[:limit] + f"\n...[truncated, {len(text) - limit} characters omitted]"
 
 
-async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000):
+async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000, tracer=None):
     """llm(messages, tools_or_None) -> LLMResult (sync); tools: MCPTools-like (async specs/call).
     max_steps is the number of tool rounds allowed before the model is made to answer."""
+    tracer = tracer or trace.get_tracer("skillpulse.agent")
     specs = await tools.specs()
+
+    def note_llm(span, res):
+        span.set_attributes({"llm.model": res.model, "llm.prompt_tokens": res.usage.prompt_tokens,
+                             "llm.completion_tokens": res.usage.completion_tokens, "llm.cost_usd": res.cost_usd,
+                             "llm.latency_s": round(res.latency_s, 3), "llm.tool_calls": len(res.tool_calls or [])})
 
     def tally(state, res):
         u = state["usage"]
@@ -91,7 +106,9 @@ async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000):
                     cost=u["cost"] + res.cost_usd, latency=u["latency"] + res.latency_s)
 
     async def model(state):
-        res = await asyncio.to_thread(llm, state["messages"], specs)
+        with tracer.start_as_current_span("llm.chat") as span:
+            res = await asyncio.to_thread(llm, state["messages"], specs)
+            note_llm(span, res)
         message = res.message or {"role": "assistant", "content": res.text}
         return dict(messages=state["messages"] + [message], calls=res.tool_calls or [], steps=state["steps"] + 1,
                     usage=tally(state, res), answer=res.text)
@@ -102,7 +119,12 @@ async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000):
             if call["arguments"] is None:
                 content = json.dumps({"error": "the tool arguments were not valid JSON; call the tool again with a valid JSON object"})
             else:
-                content = await tools.call(call["name"], call["arguments"])
+                with tracer.start_as_current_span(f"tool.{call['name']}") as span:
+                    # which arguments were used, never their values: those come from visitors' questions
+                    span.set_attribute("tool.arguments", ",".join(sorted(call["arguments"])))
+                    content = await tools.call(call["name"], call["arguments"])
+                    span.set_attribute("tool.result_chars", len(content))
+                    span.set_attribute("tool.error", _is_error(content))
             seen = _truncate(content, max_tool_chars)
             # `content` is exactly what the model read: evaluations judge the answer against it
             trace.append(dict(tool=call["name"], arguments=call["arguments"], result=_truncate(content, 400), content=seen))
@@ -111,7 +133,9 @@ async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000):
 
     async def finalize(state):
         messages = state["messages"] + [{"role": "user", "content": FINALIZE_NUDGE}]
-        res = await asyncio.to_thread(llm, messages, None)
+        with tracer.start_as_current_span("llm.chat") as span:
+            res = await asyncio.to_thread(llm, messages, None)
+            note_llm(span, res)
         return dict(messages=messages + [res.message or {"role": "assistant", "content": res.text}],
                     steps=state["steps"] + 1, usage=tally(state, res), answer=res.text, calls=[])
 
@@ -129,8 +153,11 @@ async def run_agent(question, llm, tools, max_steps=6, max_tool_chars=6000):
     graph.add_edge("tools", "model")
     graph.add_edge("finalize", END)
 
-    final = await graph.compile().ainvoke(State(
-        messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}],
-        calls=[], rounds=0, steps=0, trace=[], usage=dict(prompt=0, completion=0, cost=0.0, latency=0.0), answer=""))
-    u = final["usage"]
+    with tracer.start_as_current_span("agent.ask") as root:      # no question text on the span: it is the visitor's
+        final = await graph.compile().ainvoke(State(
+            messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}],
+            calls=[], rounds=0, steps=0, trace=[], usage=dict(prompt=0, completion=0, cost=0.0, latency=0.0), answer=""))
+        u = final["usage"]
+        root.set_attributes({"agent.steps": final["steps"], "agent.tool_calls": len(final["trace"]), "agent.cost_usd": u["cost"],
+                             "agent.prompt_tokens": u["prompt"], "agent.completion_tokens": u["completion"]})
     return AgentResult(final["answer"], final["trace"], final["steps"], u["prompt"], u["completion"], u["cost"], u["latency"])

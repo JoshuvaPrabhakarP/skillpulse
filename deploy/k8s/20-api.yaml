@@ -61,6 +61,8 @@ spec:
               value: "6"
             - name: LLM_CALL_LOG
               value: /tmp/llm_calls.jsonl
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://tempo:4318
             - name: METRICS_PORT
               value: "9100"       # served on its own port, which only the in-cluster api-metrics Service exposes
             - name: TOGETHER_API_KEY

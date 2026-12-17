@@ -119,6 +119,7 @@ services:
       AGENT_BUDGET_USD: ${AGENT_BUDGET_USD:-1.0}
       LLM_CALL_LOG: /tmp/llm_calls.jsonl
       METRICS_PORT: "9100"        # metrics on their own port, not published to the host or the Internet
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_ENDPOINT:-}   # empty = tracing off; OTEL_ENDPOINT=http://tempo:4318 turns it on
     networks:
       default:
         aliases: [api-metrics]
@@ -134,6 +135,16 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  tempo:
+    profiles: ["observability"]
+    image: grafana/tempo:2.8.0
+    container_name: skillpulse-tempo
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    user: "10001:10001"
+    volumes:
+      - ./deploy/monitoring/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo_data:/var/tempo
 
   grafana:
     profiles: ["observability"]
@@ -199,4 +210,5 @@ volumes:
   kafka_data:
   postgres_data:
   es_data:
+  tempo_data:
   ivy_cache:

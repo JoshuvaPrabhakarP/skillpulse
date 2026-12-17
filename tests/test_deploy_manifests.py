@@ -83,3 +83,12 @@ def test_the_api_pod_publishes_its_metrics_port_only_through_the_internal_servic
     assert any(p["containerPort"] == 9100 for p in api["ports"]) and any(e["name"] == "METRICS_PORT" and e["value"] == "9100" for e in api["env"])
     public = next(d for d in by_kind("Service") if d["metadata"]["name"] == "api")
     assert all(p["targetPort"] != 9100 for p in public["spec"]["ports"])
+
+
+def test_tracing_is_wired_to_an_internal_store_and_never_exposed():
+    api = next(d for d in by_kind("Deployment") if d["metadata"]["name"] == "skillpulse-api")["spec"]["template"]["spec"]["containers"][0]
+    assert any(e["name"] == "OTEL_EXPORTER_OTLP_ENDPOINT" and e["value"] == "http://tempo:4318" for e in api["env"])
+    tempo = next(d for d in by_kind("Service") if d["metadata"]["name"] == "tempo")
+    assert tempo["spec"].get("type", "ClusterIP") == "ClusterIP"
+    tempo_pod = next(d for d in by_kind("Deployment") if d["metadata"]["name"] == "tempo")["spec"]["template"]["spec"]
+    assert tempo_pod["securityContext"]["runAsNonRoot"] is True

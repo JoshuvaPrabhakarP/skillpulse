@@ -31,6 +31,7 @@ kubectl -n skillpulse create configmap prometheus-config --from-file=prometheus.
 kubectl -n skillpulse create configmap grafana-datasources --from-file=datasources.yml=$M/grafana/provisioning/datasources/datasources.yml --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n skillpulse create configmap grafana-dashboard-provider --from-file=dashboards.yml=$M/grafana/provisioning/dashboards/dashboards.yml --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n skillpulse create configmap grafana-dashboards --from-file=skillpulse.json=$M/grafana/dashboards/skillpulse.json --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n skillpulse create configmap tempo-config --from-file=tempo.yaml=$M/tempo.yaml --dry-run=client -o yaml | kubectl apply -f -
 # A random Grafana password, created once and kept; read it with the command printed at the end.
 kubectl -n skillpulse get secret grafana-admin >/dev/null 2>&1 || \
   kubectl -n skillpulse create secret generic grafana-admin --from-literal=password="$(openssl rand -base64 18)"
@@ -43,6 +44,7 @@ done
 kubectl -n skillpulse rollout status statefulset/elasticsearch --timeout=900s
 kubectl -n skillpulse rollout status deployment/skillpulse-api --timeout=900s
 kubectl -n skillpulse rollout status deployment/prometheus --timeout=600s
+kubectl -n skillpulse rollout status deployment/tempo --timeout=600s
 kubectl -n skillpulse rollout status deployment/grafana --timeout=600s
 echo
 echo "Deployed ${IMAGE}"
