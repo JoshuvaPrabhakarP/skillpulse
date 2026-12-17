@@ -70,13 +70,9 @@ def build_server(repo, searcher=None):
 
 
 def main():
-    from api.cache import CachedRepository
-    from api.repository import ElasticExplore, ServingRepository, SnowflakeRepository
+    from api.repository import build_default_repository
 
-    warehouse = SnowflakeRepository()
-    repo = CachedRepository(ServingRepository(warehouse, ElasticExplore()),
-                            ttl_seconds=int(os.getenv("API_CACHE_TTL_SECONDS", "300")))
-    build_server(repo).run("stdio")
+    build_server(build_default_repository()).run("stdio")
 
 
 if __name__ == "__main__":

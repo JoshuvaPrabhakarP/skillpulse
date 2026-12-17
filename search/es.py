@@ -17,6 +17,10 @@ MAPPING = {
     "settings": {"number_of_shards": 1, "number_of_replicas": 0},
     "mappings": {"properties": {
         "job_id": {"type": "long"},
+        "company_id": {"type": "long"},
+        "salary_mid_yearly": {"type": "float"},
+        "remote_allowed": {"type": "boolean"},
+        "job_functions": {"type": "keyword"},      # "CODE|Name" per LinkedIn job-function tag
         "title": {"type": "text", "analyzer": "english"},
         "description": {"type": "text", "analyzer": "english"},
         "company_name": {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}},
@@ -83,6 +87,56 @@ def to_explore_result(resp):
         skills=[dict(skill_name=b["key"], postings=b["doc_count"]) for b in aggs.get("skills", {}).get("buckets", [])])
 
 
+# --- aggregates that replace the warehouse queries ---------------------------------------------------
+
+def build_roles_body():
+    return {"size": 0, "track_total_hits": True, "aggs": {"families": {
+        "terms": {"field": "role_family", "size": 50},
+        "aggs": {"unique": {"filter": {"term": {"is_repost": False}}},
+                 "median": {"percentiles": {"field": "salary_mid_yearly", "percents": [50], "tdigest": {"compression": 1000}}},
+                 "remote": {"filter": {"term": {"remote_allowed": True}}}}}}}
+
+
+def to_roles(resp):
+    total = resp["hits"]["total"]["value"]
+    rows = []
+    for b in resp["aggregations"]["families"]["buckets"]:
+        n = b["doc_count"]
+        rows.append(dict(role_family=b["key"], postings=n, unique_postings=b["unique"]["doc_count"],
+                         share_of_postings=round(n / total, 4) if total else 0.0,
+                         median_salary_mid=next(iter(b["median"]["values"].values()), None),
+                         remote_share=round(b["remote"]["doc_count"] / n, 4) if n else 0.0))
+    return sorted(rows, key=lambda r: -r["postings"])
+
+
+def build_functions_body(role_family, limit):
+    return {"size": 0, "track_total_hits": True, "query": {"term": {"role_family": role_family}},
+            "aggs": {"functions": {"terms": {"field": "job_functions", "size": max(limit, 40)}}}}
+
+
+def to_functions(resp, limit):
+    role_total = resp["hits"]["total"]["value"]
+    out = []
+    for b in resp["aggregations"]["functions"]["buckets"][:limit]:
+        code, _, name = b["key"].partition("|")
+        out.append(dict(function_code=code, function_name=name, postings=b["doc_count"],
+                        pct_of_role_postings=round(b["doc_count"] / role_total, 4) if role_total else 0.0))
+    return out
+
+
+def build_companies_body(role_family, limit):
+    return {"size": 0, "query": {"bool": {"filter": [{"term": {"role_family": role_family}}], "must_not": [{"term": {"company_id": -1}}]}},
+            "aggs": {"companies": {"terms": {"field": "company_id", "size": limit},
+                                   "aggs": {"unique": {"filter": {"term": {"is_repost": False}}},
+                                            "name": {"top_hits": {"size": 1, "_source": ["company_name"]}}}}}}
+
+
+def to_companies(resp):
+    return [dict(company_id=b["key"], company_name=b["name"]["hits"]["hits"][0]["_source"]["company_name"],
+                 postings=b["doc_count"], unique_postings=b["unique"]["doc_count"])
+            for b in resp["aggregations"]["companies"]["buckets"]]
+
+
 class ElasticClient:
     def __init__(self, url="http://localhost:9200", transport=None, timeout=60):
         self._http = httpx.Client(base_url=url, transport=transport, timeout=timeout)
@@ -127,6 +181,15 @@ class ElasticClient:
         resp = self._check(self._http.post(f"/{INDEX}/_mget", json={"ids": [str(i) for i in ids]},
                                            params={"_source_includes": "job_id,title,company_name,location,role_family,salary_min_yearly,salary_max_yearly"}))
         return [d["_source"] for d in resp["docs"] if d.get("found")]
+
+    def roles(self):
+        return to_roles(self.search(build_roles_body()))
+
+    def functions(self, role_family, limit):
+        return to_functions(self.search(build_functions_body(role_family, limit)), limit)
+
+    def companies(self, role_family, limit):
+        return to_companies(self.search(build_companies_body(role_family, limit)))
 
     def explore(self, role, salary_min, salary_max, skills, limit):
         return to_explore_result(self.search(build_search_body(role, salary_min, salary_max, skills, limit)))

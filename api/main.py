@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from api.cache import CachedRepository
 from api.ratelimit import TokenBucketLimiter
-from api.repository import ElasticExplore, SearchUnavailable, ServingRepository, SnowflakeRepository
+from api.repository import SearchUnavailable, build_default_repository
 from api.schemas import CompanyCount, ExploreResponse, FunctionCount, Role
 
 MAX_LIMIT = 100
@@ -36,11 +36,7 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
     app = FastAPI(title="SkillPulse API", version="1.0.0", lifespan=lifespan,
                   description="Job-market trends from the SkillPulse warehouse (snapshot: 2024-03-24 to 2024-04-20).")
     if repository is None:
-        warehouse = SnowflakeRepository()
-        # explorer searches go to Elasticsearch unless SEARCH_BACKEND=snowflake (the SQL fallback)
-        search = warehouse if os.getenv("SEARCH_BACKEND") == "snowflake" else ElasticExplore()
-        repository = CachedRepository(ServingRepository(warehouse, search),
-                                      ttl_seconds=int(os.getenv("API_CACHE_TTL_SECONDS", "300")))
+        repository = build_default_repository()
     repo = repository
     per_min = float(os.getenv("API_RATE_LIMIT_PER_MIN", "120"))
     limiter = limiter or TokenBucketLimiter(rate_per_sec=per_min / 60, burst=int(os.getenv("API_RATE_LIMIT_BURST", "30")))

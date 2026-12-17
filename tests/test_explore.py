@@ -159,3 +159,55 @@ def test_elasticsearch_failures_are_translated_for_the_api():
         except SearchUnavailable:
             continue
         raise AssertionError("expected SearchUnavailable")
+
+
+# --- Elasticsearch can serve every endpoint; a factory picks the backend -------------------------------------
+
+def test_the_elasticsearch_repository_serves_roles_functions_and_companies_too():
+    from api.repository import ElasticExplore
+
+    class Es:
+        def roles(self): return ["roles"]
+        def functions(self, rf, n): return ["functions", rf, n]
+        def companies(self, rf, n): return ["companies", rf, n]
+
+    repo = ElasticExplore(Es())
+    assert repo.roles() == ["roles"] and repo.functions("Sales", 3) == ["functions", "Sales", 3]
+    assert repo.companies("Sales", 4) == ["companies", "Sales", 4]
+
+
+def test_aggregate_failures_are_also_translated_to_search_unavailable():
+    import httpx
+    from api.repository import ElasticExplore, SearchUnavailable
+
+    class Down:
+        def roles(self): raise httpx.ConnectError("refused")
+        def companies(self, rf, n): raise RuntimeError("Elasticsearch returned 503")
+
+    for call in (lambda r: r.roles(), lambda r: r.companies("x", 1)):
+        try:
+            call(ElasticExplore(Down()))
+        except SearchUnavailable:
+            continue
+        raise AssertionError("expected SearchUnavailable")
+
+
+def test_the_backend_factory_defaults_to_elasticsearch_for_everything(monkeypatch):
+    from api.repository import ElasticExplore, SnowflakeRepository, ServingRepository, build_default_repository
+    monkeypatch.delenv("API_BACKEND", raising=False)
+    monkeypatch.delenv("SEARCH_BACKEND", raising=False)
+    repo = build_default_repository()
+    assert isinstance(repo._repo, ElasticExplore)                         # cached wrapper around the Elasticsearch repository
+
+    monkeypatch.setenv("API_BACKEND", "snowflake")
+    assert isinstance(build_default_repository()._repo, SnowflakeRepository)
+
+    monkeypatch.setenv("API_BACKEND", "mixed")                            # search in Elasticsearch, aggregates in the warehouse
+    assert isinstance(build_default_repository()._repo, ServingRepository)
+
+
+def test_the_old_search_backend_switch_still_means_all_snowflake(monkeypatch):
+    from api.repository import SnowflakeRepository, build_default_repository
+    monkeypatch.delenv("API_BACKEND", raising=False)
+    monkeypatch.setenv("SEARCH_BACKEND", "snowflake")
+    assert isinstance(build_default_repository()._repo, SnowflakeRepository)

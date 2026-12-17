@@ -12,10 +12,14 @@ from search.es import ElasticClient
 
 BATCH = 1000
 SQL = """
-select f.job_id, f.title, c.company_name, f.location, f.role_family, f.listed_date, f.salary_min_yearly,
-       f.salary_max_yearly, f.is_repost, f.job_posting_url,
+select f.job_id, f.title, f.company_id, c.company_name, f.location, f.role_family, f.listed_date, f.salary_min_yearly,
+       f.salary_max_yearly, f.salary_mid_yearly, f.remote_allowed, f.is_repost, f.job_posting_url,
        (select listagg(b.skill_name, '|') within group (order by b.skill_name)
           from SKILLPULSE.ANALYTICS.bridge_posting_skill b where b.job_id = f.job_id) as skills,
+       (select listagg(b.function_code || '|' || d.function_name, ';') within group (order by b.function_code)
+          from SKILLPULSE.ANALYTICS.bridge_posting_job_function b
+          join SKILLPULSE.ANALYTICS.dim_job_function d on d.function_code = b.function_code
+         where b.job_id = f.job_id) as job_functions,
        p.description
 from SKILLPULSE.ANALYTICS.fact_postings f
 join SKILLPULSE.ANALYTICS.dim_company c on c.company_id = f.company_id
@@ -30,6 +34,8 @@ def _num(v):
 def row_to_doc(r):
     return dict(
         job_id=int(r["job_id"]), title=r["title"], company_name=r["company_name"], location=r["location"],
+        company_id=int(r["company_id"]) if r["company_id"] is not None else -1, remote_allowed=bool(r["remote_allowed"]),
+        salary_mid_yearly=_num(r["salary_mid_yearly"]), job_functions=r["job_functions"].split(";") if r["job_functions"] else [],
         role_family=r["role_family"], listed_date=r["listed_date"].isoformat() if r["listed_date"] else None,
         salary_min_yearly=_num(r["salary_min_yearly"]), salary_max_yearly=_num(r["salary_max_yearly"]),
         is_repost=bool(r["is_repost"]), job_posting_url=r["job_posting_url"],

@@ -78,7 +78,8 @@ class SearchUnavailable(Exception):
 
 
 class ElasticExplore:
-    """Explorer queries (role words, salary range, skill filters, skill counts) served by Elasticsearch."""
+    """Everything the API serves, from Elasticsearch: searches with skill counts, and the role, job-function and
+    company aggregates. Failures are translated so the API can answer 503 instead of crashing."""
 
     def __init__(self, es=None):
         if es is None:
@@ -86,11 +87,23 @@ class ElasticExplore:
             es = ElasticClient(os.getenv("ELASTICSEARCH_URL", "http://localhost:9200"))
         self._es = es
 
-    def explore(self, role, salary_min, salary_max, skills, limit):
+    def _call(self, method, *args):
         try:
-            return self._es.explore(role, salary_min, salary_max, skills, limit)
+            return getattr(self._es, method)(*args)
         except (httpx.HTTPError, RuntimeError) as e:
             raise SearchUnavailable(str(e)) from None
+
+    def explore(self, role, salary_min, salary_max, skills, limit):
+        return self._call("explore", role, salary_min, salary_max, skills, limit)
+
+    def roles(self):
+        return self._call("roles")
+
+    def functions(self, role_family, limit):
+        return self._call("functions", role_family, limit)
+
+    def companies(self, role_family, limit):
+        return self._call("companies", role_family, limit)
 
 
 class ServingRepository:
@@ -111,3 +124,19 @@ class ServingRepository:
 
     def explore(self, role, salary_min, salary_max, skills, limit):
         return self._search.explore(role, salary_min, salary_max, skills, limit)
+
+
+def build_default_repository():
+    """The repository the API and the MCP server share, chosen by API_BACKEND:
+    elasticsearch (default): everything from Elasticsearch, so a deployment needs no warehouse;
+    mixed: searches from Elasticsearch, curated aggregates from Snowflake;
+    snowflake: everything from Snowflake (also selected by the older SEARCH_BACKEND=snowflake)."""
+    from api.cache import CachedRepository
+    backend = os.getenv("API_BACKEND") or ("snowflake" if os.getenv("SEARCH_BACKEND") == "snowflake" else "elasticsearch")
+    if backend == "snowflake":
+        repo = SnowflakeRepository()
+    elif backend == "mixed":
+        repo = ServingRepository(SnowflakeRepository(), ElasticExplore())
+    else:
+        repo = ElasticExplore()
+    return CachedRepository(repo, ttl_seconds=int(os.getenv("API_CACHE_TTL_SECONDS", "300")))

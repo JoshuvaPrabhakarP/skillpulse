@@ -308,6 +308,15 @@
 - First container test ran against an image built before an edit: rebuild after changes.
 **Remaining / next step:** 3.3 Prometheus metrics and a Grafana dashboard (plus OpenTelemetry traces); 3.4 serve roles, companies and functions without Snowflake (its trial ends about 2027-01-15); 3.5 Terraform and a GKE deployment with a live URL (needs a GCP project and billing set up by me); 3.7 demo video and final README. Phase 2 stays open until the extraction labels are done and scored.
 
+### 2026-12-16 (Phase 3, step 3.4): serving without the warehouse; Google Cloud ready
+**What we did:** Made Elasticsearch answer every API endpoint, so a deployment needs no Snowflake (its trial ends about 2027-01-15, and a cloud deployment should not hold warehouse credentials). Also set up Google Cloud: free-trial account ($300 credit to 2027-03-17), project, billing linked, gcloud and Terraform installed, the four services (Kubernetes Engine, Compute, Artifact Registry, Secret Manager) enabled.
+**How we did it:**
+- Added fields to the index (`company_id`, `salary_mid_yearly`, `remote_allowed`, `job_functions`) and aggregation queries for the role overview (count, unique count, median salary, remote share), job-function counts and top companies. `build_default_repository()` picks the backend (`API_BACKEND=elasticsearch` default, `mixed`, or `snowflake`) and is shared by the API and the MCP server.
+- Compared the Elasticsearch answers with the Snowflake ones: counts, unique counts and remote shares were identical for all 16 role families, and so were the top job functions and companies. The median salary was 1.3% off for one family (Sales) with Elasticsearch's default approximation; raising the approximation precision made all 16 medians exactly equal.
+- Ran the container with no Snowflake variables at all: every endpoint worked, `/roles` took 98 ms (3.3 s cold from the warehouse), and the chat answered a two-tool question.
+**Accomplished (verified):** the tests pass (`pytest`), the rebuilt image serves everything from Elasticsearch alone, and `gcloud` is authenticated against the project with billing enabled.
+**Remaining / next step:** 3.5 Terraform and Kubernetes on GKE (cluster, registry, secrets, Elasticsearch, API, an indexing job that loads the postings, a public address); 3.3 Prometheus, Grafana and OpenTelemetry; 3.7 demo video. The pipeline (Kafka, Spark, Airflow, Snowflake, dbt) stays a local batch system; the cloud holds only the serving layer.
+
 ---
 
 ## Session entry template

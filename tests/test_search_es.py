@@ -107,3 +107,61 @@ def test_describe_returns_the_requested_postings_in_the_requested_order_and_skip
     out = es.describe([2, 9, 1])
     assert seen["body"]["ids"] == ["2", "9", "1"] and [d["job_id"] for d in out] == [2, 1]
     assert es.describe([]) == []
+
+
+# --- aggregates that replace the warehouse queries (roles, job functions, companies) ---------------------------
+
+from search.es import build_companies_body, build_functions_body, build_roles_body, to_companies, to_functions, to_roles  # noqa: E402
+
+
+def test_the_role_overview_is_one_aggregation_per_family_with_unique_median_and_remote_figures():
+    body = build_roles_body()
+    fam = body["aggs"]["families"]
+    assert body["size"] == 0 and fam["terms"]["field"] == "role_family"
+    assert fam["aggs"]["unique"]["filter"] == {"term": {"is_repost": False}}
+    assert fam["aggs"]["median"]["percentiles"] == {"field": "salary_mid_yearly", "percents": [50], "tdigest": {"compression": 1000}}   # the default (100) was 1.3% off the exact median for Sales
+    assert fam["aggs"]["remote"]["filter"] == {"term": {"remote_allowed": True}}
+
+
+def test_role_buckets_become_the_roles_table_biggest_first_with_shares_of_the_whole():
+    resp = {"hits": {"total": {"value": 1000}}, "aggregations": {"families": {"buckets": [
+        {"key": "Sales", "doc_count": 100, "unique": {"doc_count": 90}, "median": {"values": {"50.0": 74500.0}}, "remote": {"doc_count": 25}},
+        {"key": "Other", "doc_count": 600, "unique": {"doc_count": 540}, "median": {"values": {"50.0": None}}, "remote": {"doc_count": 60}}]}}}
+    out = to_roles(resp)
+    assert [r["role_family"] for r in out] == ["Other", "Sales"]
+    sales = out[1]
+    assert (sales["postings"], sales["unique_postings"], sales["share_of_postings"], sales["median_salary_mid"], sales["remote_share"]) \
+        == (100, 90, 0.1, 74500.0, 0.25)
+    assert out[0]["median_salary_mid"] is None
+
+
+def test_job_function_counts_are_a_share_of_the_role_s_postings_with_codes_and_names_split_out():
+    body = build_functions_body("Data Engineering", 5)
+    assert body["query"] == {"term": {"role_family": "Data Engineering"}} and body["aggs"]["functions"]["terms"]["field"] == "job_functions"
+    resp = {"hits": {"total": {"value": 200}}, "aggregations": {"functions": {"buckets": [
+        {"key": "IT|Information Technology", "doc_count": 150}, {"key": "ENG|Engineering", "doc_count": 40}, {"key": "BD|Business Development", "doc_count": 5}]}}}
+    out = to_functions(resp, limit=2)
+    assert out == [dict(function_code="IT", function_name="Information Technology", postings=150, pct_of_role_postings=0.75),
+                   dict(function_code="ENG", function_name="Engineering", postings=40, pct_of_role_postings=0.2)]
+
+
+def test_company_counts_exclude_the_unknown_company_and_report_unique_postings():
+    body = build_companies_body("Data Engineering", 3)
+    assert {"term": {"role_family": "Data Engineering"}} in body["query"]["bool"]["filter"]
+    assert {"term": {"company_id": -1}} in body["query"]["bool"]["must_not"]
+    assert body["aggs"]["companies"]["terms"] == {"field": "company_id", "size": 3}
+    resp = {"aggregations": {"companies": {"buckets": [
+        {"key": 6849, "doc_count": 36, "unique": {"doc_count": 34}, "name": {"hits": {"hits": [{"_source": {"company_name": "Dice"}}]}}}]}}}
+    assert to_companies(resp) == [dict(company_id=6849, company_name="Dice", postings=36, unique_postings=34)]
+
+
+def test_the_client_runs_the_three_aggregate_queries():
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"hits": {"total": {"value": 0}}, "aggregations": {"families": {"buckets": []}, "functions": {"buckets": []}, "companies": {"buckets": []}}})
+
+    es = ElasticClient("http://es:9200", transport=httpx.MockTransport(handler))
+    assert es.roles() == [] and es.functions("Sales", 5) == [] and es.companies("Sales", 5) == []
+    assert paths == ["/postings/_search"] * 3

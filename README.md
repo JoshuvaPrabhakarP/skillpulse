@@ -94,7 +94,7 @@ set -a; . ./.env; set +a                                 # the API and the MCP s
 
 ## Container and CI
 
-`docker compose --profile app up -d api` builds and starts the API (REST endpoints, explorer, chat page, agent and MCP server) from the `Dockerfile`; it needs Elasticsearch and the settings in `.env`. GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and `dbt parse`, and builds the image and checks that it starts, on every push. A fresh clone without the dataset needs an empty `data/raw/jobs/job_skills.csv` (header `job_id,skill_abr`) for dbt to parse; the real file comes from the Kaggle download.
+`docker compose --profile app up -d api` builds and starts the API (REST endpoints, explorer, chat page, agent and MCP server) from the `Dockerfile`. It needs only Elasticsearch (and `TOGETHER_API_KEY` for the chat): every endpoint, including the role, job-function and company overviews, is answered from the search index, so a deployment needs no warehouse. `API_BACKEND=mixed` or `snowflake` bring the warehouse back for those overviews. GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and `dbt parse`, and builds the image and checks that it starts, on every push. A fresh clone without the dataset needs an empty `data/raw/jobs/job_skills.csv` (header `job_id,skill_abr`) for dbt to parse; the real file comes from the Kaggle download.
 
 ## Data
 
