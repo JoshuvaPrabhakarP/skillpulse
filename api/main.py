@@ -1,6 +1,8 @@
 """SkillPulse trend API. Run: uvicorn api.main:app"""
+import logging
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,10 +13,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from api.cache import CachedRepository
 from api.clientip import client_ip
+from api.logs import setup_logging
+from api.metrics import Metrics, serve_metrics
 from api.ratelimit import TokenBucketLimiter
 from api.repository import SearchUnavailable, build_default_repository
 from api.schemas import CompanyCount, ExploreResponse, FunctionCount, Role
 
+access_log = logging.getLogger("api.access")
 MAX_LIMIT = 100
 MAX_SKILL_FILTERS = 5
 EXPLORER_PAGE = Path(__file__).with_name("explorer.html")
@@ -25,8 +30,12 @@ def slugify(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
+def create_app(repository=None, limiter=None, agent=None, ask_limiter=None, metrics_registry=None):
+    setup_logging()
     chat = {"agent": agent}
+    metrics = Metrics(metrics_registry)
+    if os.getenv("METRICS_PORT"):
+        serve_metrics(int(os.environ["METRICS_PORT"]), metrics.registry)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -39,11 +48,14 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
     if repository is None:
         repository = build_default_repository()
     repo = repository
+    if isinstance(repository, CachedRepository):
+        repository.on_result = lambda hit: metrics.cache.labels(result="hit" if hit else "miss").inc()
     per_min = float(os.getenv("API_RATE_LIMIT_PER_MIN", "120"))
     limiter = limiter or TokenBucketLimiter(rate_per_sec=per_min / 60, burst=int(os.getenv("API_RATE_LIMIT_BURST", "30")))
 
     @app.exception_handler(SearchUnavailable)
     async def search_down(request: Request, exc: SearchUnavailable):
+        metrics.search_unavailable.inc()
         return JSONResponse({"detail": "search is unavailable right now, try again shortly"}, status_code=503)
 
     @app.middleware("http")
@@ -53,9 +65,28 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
         # behind a proxy this would be X-Forwarded-For; here the direct peer is the client
         allowed, retry_after = limiter.allow(client_ip(request))
         if not allowed:
+            metrics.rate_limited.labels(scope="global").inc()
             return JSONResponse({"detail": "rate limit exceeded"}, status_code=429,
                                 headers={"Retry-After": str(max(1, round(retry_after + 0.499)))})
         return await call_next(request)
+
+    @app.middleware("http")                      # added last, so it is outermost and also sees the rate limiter's 429s
+    async def measure(request: Request, call_next):
+        started, status = time.perf_counter(), 500
+        metrics.in_flight.inc()
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            route = request.scope.get("route")
+            label = route.path if route is not None else ("rate_limited" if status == 429 else "unmatched")
+            metrics.requests.labels(method=request.method, route=label, status=str(status)).inc()
+            metrics.duration.labels(route=label).observe(time.perf_counter() - started)
+            metrics.in_flight.dec()
+            elapsed = time.perf_counter() - started
+            # no visitor address or user agent: the log is for operating the service, not for tracking people
+            access_log.info("request", extra=dict(method=request.method, route=label, status=status, duration_ms=round(elapsed * 1000, 1)))
 
     def role_family(slug):
         for r in repo.roles():
@@ -113,15 +144,23 @@ def create_app(repository=None, limiter=None, agent=None, ask_limiter=None):
             raise HTTPException(status_code=422, detail="the question is empty")
         allowed, retry_after = asker.allow(client_ip(request))
         if not allowed:
+            metrics.ask.labels(outcome="rate_limited").inc()
+            metrics.rate_limited.labels(scope="ask").inc()
             return JSONResponse({"detail": "too many questions"}, status_code=429,
                                 headers={"Retry-After": str(max(1, round(retry_after + 0.499)))})
         chat["agent"] = chat["agent"] or LiveAgent()
         try:
             result = await chat["agent"].ask(text)
         except ChatNotConfigured:
+            metrics.ask.labels(outcome="not_configured").inc()
             raise HTTPException(status_code=503, detail="chat is not configured on this server") from None
         except BudgetExceeded:
+            metrics.ask.labels(outcome="budget").inc()
             raise HTTPException(status_code=503, detail="the chat budget is used up for now") from None
+        except Exception:
+            metrics.ask.labels(outcome="error").inc()
+            raise
+        metrics.record_result(result)
         return dict(answer=result.answer, cost_usd=result.cost_usd, latency_s=result.latency_s,
                     tools=[dict(tool=t["tool"], arguments=t["arguments"]) for t in result.trace])
 
@@ -144,5 +183,8 @@ def __getattr__(name):
     # `uvicorn api.main:app` builds the real app on first access, so importing this module
     # (as the tests do) never needs Snowflake credentials.
     if name == "app":
-        return create_app()
+        # built once and remembered: every call to create_app() makes a new set of metric counters, and the one
+        # served on the metrics port must be the one the requests update
+        globals()["app"] = create_app()
+        return globals()["app"]
     raise AttributeError(name)

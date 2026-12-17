@@ -1,5 +1,6 @@
 # What the API container needs at run time (tests, dbt, Spark, embeddings and the other tools stay out of the image)
 fastapi>=0.115
+prometheus-client>=0.20
 uvicorn>=0.30
 httpx>=0.27
 snowflake-connector-python>=3.12,<5

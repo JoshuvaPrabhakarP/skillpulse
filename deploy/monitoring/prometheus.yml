@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: skillpulse-api
+    static_configs:
+      - targets: ["api-metrics:9100"]     # the metrics port; compose and Kubernetes both resolve this name

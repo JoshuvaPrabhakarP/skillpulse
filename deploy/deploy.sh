@@ -25,6 +25,16 @@ kubectl -n skillpulse create secret generic skillpulse-secrets \
   --from-literal=TOGETHER_API_KEY="$(grep '^TOGETHER_API_KEY=' .env | cut -d= -f2-)" \
   --dry-run=client -o yaml | kubectl apply -f -
 
+# Monitoring configuration: the same files the local compose stack uses, so the two cannot drift apart.
+M=deploy/monitoring
+kubectl -n skillpulse create configmap prometheus-config --from-file=prometheus.yml=$M/prometheus.yml --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n skillpulse create configmap grafana-datasources --from-file=datasources.yml=$M/grafana/provisioning/datasources/datasources.yml --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n skillpulse create configmap grafana-dashboard-provider --from-file=dashboards.yml=$M/grafana/provisioning/dashboards/dashboards.yml --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n skillpulse create configmap grafana-dashboards --from-file=skillpulse.json=$M/grafana/dashboards/skillpulse.json --dry-run=client -o yaml | kubectl apply -f -
+# A random Grafana password, created once and kept; read it with the command printed at the end.
+kubectl -n skillpulse get secret grafana-admin >/dev/null 2>&1 || \
+  kubectl -n skillpulse create secret generic grafana-admin --from-literal=password="$(openssl rand -base64 18)"
+
 export IMAGE HOST STATIC_IP_NAME
 for f in deploy/k8s/*.yaml; do
   envsubst '${IMAGE} ${HOST} ${STATIC_IP_NAME}' < "$f" | kubectl apply -f -
@@ -32,7 +42,11 @@ done
 
 kubectl -n skillpulse rollout status statefulset/elasticsearch --timeout=900s
 kubectl -n skillpulse rollout status deployment/skillpulse-api --timeout=900s
+kubectl -n skillpulse rollout status deployment/prometheus --timeout=600s
+kubectl -n skillpulse rollout status deployment/grafana --timeout=600s
 echo
 echo "Deployed ${IMAGE}"
 echo "Address: https://${HOST}   (the certificate can take 15-60 minutes the first time; http://${IP} works meanwhile only after the redirect rule settles)"
+echo "Dashboard: kubectl -n skillpulse port-forward svc/grafana 3000:3000   then open http://localhost:3000 (user admin)"
+echo "  password: kubectl -n skillpulse get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d; echo"
 echo "Next: deploy/load_data.sh to copy the postings index into the cluster."

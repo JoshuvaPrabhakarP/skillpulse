@@ -64,3 +64,22 @@ def test_the_public_entry_point_serves_https_for_the_api_only():
     assert ing["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] == "api"
     assert by_kind("FrontendConfig")[0]["spec"]["redirectToHttps"]["enabled"] is True
     assert ing["metadata"]["annotations"]["networking.gke.io/managed-certificates"] == by_kind("ManagedCertificate")[0]["metadata"]["name"]
+
+
+def test_monitoring_is_internal_only_and_reads_its_password_and_config_from_the_cluster():
+    services = {d["metadata"]["name"]: d for d in by_kind("Service")}
+    assert {"prometheus", "grafana", "api-metrics"} <= set(services)
+    assert not any(d["spec"].get("type") in ("LoadBalancer", "NodePort") for d in services.values())
+    ingress_backends = [p["backend"]["service"]["name"] for r in by_kind("Ingress")[0]["spec"]["rules"] for p in r["http"]["paths"]]
+    assert ingress_backends == ["api"]                                 # only the API is public: not Grafana, Prometheus or the metrics port
+    graf = next(d for d in by_kind("Deployment") if d["metadata"]["name"] == "grafana")["spec"]["template"]["spec"]
+    pw = next(e for e in graf["containers"][0]["env"] if e["name"] == "GF_SECURITY_ADMIN_PASSWORD")
+    assert "value" not in pw and pw["valueFrom"]["secretKeyRef"]["name"] == "grafana-admin"
+    assert graf["securityContext"]["runAsNonRoot"] is True
+
+
+def test_the_api_pod_publishes_its_metrics_port_only_through_the_internal_service():
+    api = next(d for d in by_kind("Deployment") if d["metadata"]["name"] == "skillpulse-api")["spec"]["template"]["spec"]["containers"][0]
+    assert any(p["containerPort"] == 9100 for p in api["ports"]) and any(e["name"] == "METRICS_PORT" and e["value"] == "9100" for e in api["env"])
+    public = next(d for d in by_kind("Service") if d["metadata"]["name"] == "api")
+    assert all(p["targetPort"] != 9100 for p in public["spec"]["ports"])

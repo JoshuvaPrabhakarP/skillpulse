@@ -118,9 +118,35 @@ services:
       TOGETHER_API_KEY: ${TOGETHER_API_KEY}
       AGENT_BUDGET_USD: ${AGENT_BUDGET_USD:-1.0}
       LLM_CALL_LOG: /tmp/llm_calls.jsonl
+      METRICS_PORT: "9100"        # metrics on their own port, not published to the host or the Internet
+    networks:
+      default:
+        aliases: [api-metrics]
     depends_on:
       elasticsearch:
         condition: service_healthy
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.7.0
+    container_name: skillpulse-prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.2.0
+    container_name: skillpulse-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}   # local only; the cluster generates its own
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
   # --- Airflow (LocalExecutor: tasks run in the scheduler container, no Redis/Celery) ---
   airflow-init:

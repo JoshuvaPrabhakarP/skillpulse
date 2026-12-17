@@ -8,13 +8,18 @@ class CachedRepository:
     def __init__(self, repository, ttl_seconds=300, clock=time.monotonic):
         self._repo, self._ttl, self._clock = repository, ttl_seconds, clock
         self._store, self._lock = {}, threading.Lock()
+        self.on_result = None            # optional callback(hit: bool), used to count cache hits and misses
 
     def _get(self, key, load):
         now = self._clock()
         with self._lock:
             hit = self._store.get(key)
             if hit and now - hit[0] < self._ttl:
+                if self.on_result:
+                    self.on_result(True)
                 return hit[1]
+        if self.on_result:
+            self.on_result(False)
         value = load()  # outside the lock: a slow query must not block cached reads
         with self._lock:
             self._store[key] = (now, value)
