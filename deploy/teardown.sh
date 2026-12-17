@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Remove everything that costs money. Kubernetes first (it created the load balancer and the disk, which Terraform does not
+# DELETE EVERYTHING, including the public address and the image: the URL will be different next time. For a normal
+# pause use deploy/stop.sh instead. Remove everything that costs money. Kubernetes first (it created the load balancer and the disk, which Terraform does not
 # track), then the cluster, registry and address.
 set -euo pipefail
 cd "$(dirname "$0")/.."

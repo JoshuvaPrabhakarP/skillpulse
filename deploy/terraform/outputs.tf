@@ -1,5 +1,5 @@
 output "cluster_name" {
-  value = google_container_cluster.main.name
+  value = var.cluster_name
 }
 
 output "region" {
@@ -20,5 +20,5 @@ output "ingress_ip_name" {
 }
 
 output "get_credentials" {
-  value = "gcloud container clusters get-credentials ${google_container_cluster.main.name} --region ${var.region} --project ${var.project_id}"
+  value = "gcloud container clusters get-credentials ${var.cluster_name} --region ${var.region} --project ${var.project_id}"
 }

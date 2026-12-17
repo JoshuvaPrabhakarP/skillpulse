@@ -13,3 +13,9 @@ variable "cluster_name" {
   type    = string
   default = "skillpulse"
 }
+
+variable "cluster_enabled" {
+  description = "false removes the cluster (and its hourly cost) but keeps the registry, the public address and the node identity"
+  type        = bool
+  default     = true
+}

@@ -20,7 +20,7 @@ certificate for `skillpulse.<ip>.nip.io`.
 Running, about **$0.11 an hour: roughly $2.60 a day** (Elasticsearch pod about $0.06/h, API pod about $0.03/h, load balancer
 about $0.025/h, disk about $1 a month; Autopilot's cluster fee is covered by the monthly free-tier credit). The $300 trial credit
 covers about three and a half months of continuous running, or far longer if the cluster only exists around demos.
-`deploy/teardown.sh` removes everything that costs money.
+`deploy/stop.sh` ends the hourly cost (leaving about 25 cents a day for the reserved address and the stored image); `deploy/teardown.sh` removes everything.
 
 ## Steps
 ```bash
@@ -33,6 +33,15 @@ deploy/load_data.sh                                    # copies the local postin
 ```
 The first run prints the address (`https://skillpulse.<ip>.nip.io`). The managed certificate can take 15 to 60 minutes to
 become active; until then HTTPS shows a certificate error.
+
+## Stop and start (the everyday commands)
+```bash
+deploy/stop.sh      # ends the hourly cost; keeps the address, the registry and the node identity (about 25 cents a day)
+deploy/start.sh     # recreates the cluster, redeploys and reloads the data: about 20 minutes, same URL
+deploy/teardown.sh  # deletes EVERYTHING, including the address: the URL changes next time
+```
+`start.sh` needs your local Elasticsearch running (`docker compose up -d elasticsearch`), because the postings are copied from it.
+The cluster is a Terraform switch (`cluster_enabled`), so stopping never touches the address, the registry or the permissions.
 
 ## Lessons from the first deployment
 - A new project's default machine identity has **no permissions**, so the cluster could not even pull our own image

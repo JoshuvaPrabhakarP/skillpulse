@@ -51,7 +51,15 @@ resource "google_project_iam_member" "nodes" {
 }
 
 # Autopilot: Google manages the nodes and bills per pod request, so there is no idle node pool to pay for.
+# The cluster is the part that costs money by the hour, so it can be switched off while everything else (address, registry,
+# node identity) stays: terraform apply -var cluster_enabled=false  /  =true.
+moved {
+  from = google_container_cluster.main
+  to   = google_container_cluster.main[0]
+}
+
 resource "google_container_cluster" "main" {
+  count               = var.cluster_enabled ? 1 : 0
   name                = var.cluster_name
   location            = var.region
   enable_autopilot    = true
