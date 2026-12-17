@@ -92,6 +92,10 @@ set -a; . ./.env; set +a                                 # the API and the MCP s
 .venv/bin/pytest
 ```
 
+## Container and CI
+
+`docker compose --profile app up -d api` builds and starts the API (REST endpoints, explorer, chat page, agent and MCP server) from the `Dockerfile`; it needs Elasticsearch and the settings in `.env`. GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and `dbt parse`, and builds the image and checks that it starts, on every push. A fresh clone without the dataset needs an empty `data/raw/jobs/job_skills.csv` (header `job_id,skill_abr`) for dbt to parse; the real file comes from the Kaggle download.
+
 ## Data
 
 [LinkedIn Job Postings (2023-2024)](https://www.kaggle.com/datasets/arshkon/linkedin-job-postings) by Arsh Koneru, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The postings were scraped from LinkedIn, so LinkedIn's terms may also apply; the raw data is not redistributed in this repo (`data/` is gitignored).

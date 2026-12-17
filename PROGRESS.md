@@ -285,15 +285,28 @@
 ## Phase 3: Platform
 
 ### Remaining to do
-- [ ] React/Node dashboard (thin)
-- [ ] Dockerize all services
+- [x] Decision: no React/Node. The explorer (plain HTML served by FastAPI) was chosen as the final UI and tagged `explorer-v1`; React and Node are therefore not claimed
+- [~] Dockerize all services: API/agent/MCP image done (`Dockerfile`, 425 MB, compose profile `app`); Airflow already has its own image; Kafka, Postgres and Elasticsearch use official images
 - [ ] Terraform for cloud resources
 - [ ] Kubernetes deployment
-- [ ] GitHub Actions CI/CD with pytest
+- [x] GitHub Actions CI with pytest, dbt parse and an image smoke test (green on first run; CD comes with the deployment)
 - [ ] OpenTelemetry, Prometheus, Grafana dashboard
 - [ ] Live demo URL, demo video, final README with metrics table
 
 ### Session log
+
+### 2026-12-16 (Phase 3, steps 3.1-3.2): container image and CI
+**What we did:** Started Phase 3 with the parts that need no cloud account: a container image for the API (which also carries the agent and its MCP server) and continuous integration. Decisions: deploy to Google Cloud (GKE); keep the explorer as the final UI and skip React/Node.
+**How we did it:**
+- `Dockerfile` (python:3.12-slim, non-root, healthcheck, 425 MB) with a separate `requirements-serve.txt` so tests, dbt, Spark and the embedding model stay out of the image. A compose service `api` (profile `app`, opt-in so it does not clash with a local uvicorn on port 8000) is wired to Elasticsearch and mounts the Snowflake key read-only.
+- Verified in the container: `/health`, `/roles` (Snowflake through the mounted key), `/explore` (Elasticsearch), and `/ask` (agent, MCP server subprocess, Snowflake) answering in 6.9 s including startup.
+- `.github/workflows/ci.yml`: job 1 installs everything, runs the 280 tests and `dbt parse`; job 2 builds the image, starts it and checks `/health` and the explorer page.
+**Accomplished (verified):** CI is green on GitHub on the first real run (both jobs); the image runs end to end locally.
+**Problems hit and fixed:**
+- A fresh clone could not parse the dbt project: the `job_skills` seed comes from the git-ignored dataset download. CI creates an empty stand-in with the right header; the same is needed for anyone cloning without the dataset.
+- The container could not write the LLM call log (no `data/` folder) and a logging error surfaced as an HTTP 500 after the paid model call had already succeeded. The log path is now configurable (`LLM_CALL_LOG`) and a failed log write is counted, not raised, so an answer is never lost to a log line (test-first). The deployed chat also needs a price table for its spending cap, so the default agent model's price is built in.
+- First container test ran against an image built before an edit: rebuild after changes.
+**Remaining / next step:** 3.3 Prometheus metrics and a Grafana dashboard (plus OpenTelemetry traces); 3.4 serve roles, companies and functions without Snowflake (its trial ends about 2027-01-15); 3.5 Terraform and a GKE deployment with a live URL (needs a GCP project and billing set up by me); 3.7 demo video and final README. Phase 2 stays open until the extraction labels are done and scored.
 
 ---
 
