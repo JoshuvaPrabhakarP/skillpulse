@@ -43,6 +43,8 @@ done
 
 kubectl -n skillpulse rollout status statefulset/elasticsearch --timeout=900s
 kubectl -n skillpulse rollout status deployment/skillpulse-api --timeout=900s
+# Prometheus and Grafana read their configuration only at startup: a changed ConfigMap does nothing until they restart.
+kubectl -n skillpulse rollout restart deployment/prometheus deployment/grafana
 kubectl -n skillpulse rollout status deployment/prometheus --timeout=600s
 kubectl -n skillpulse rollout status deployment/tempo --timeout=600s
 kubectl -n skillpulse rollout status deployment/grafana --timeout=600s

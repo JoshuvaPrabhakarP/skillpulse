@@ -26,6 +26,8 @@ flowchart LR
     AG -->|"MCP over stdio"| MCP["MCP server<br/>search + overview tools"]
     MCP --> ES
     MCP --> M
+    API --> PROM["Prometheus<br/>metrics"] --> GRAF["Grafana<br/>dashboard"]
+    API -->|"OpenTelemetry"| TEMPO["Tempo<br/>traces"] --> GRAF
     AF{{"Airflow DAG<br/>daily, retries"}} -.orchestrates.-> RAW
     AF -.-> CL
     AF -.-> Q
@@ -46,7 +48,7 @@ Every step is safe to re-run: the raw layer is insert-only on (Kafka partition, 
 | API latency, cached (normal path) | p50 28 ms, **p95 34 ms**, p99 100 ms; 650 requests/s, 0 errors out of 3,000 |
 | API latency, uncached (every request queries Snowflake) | p50 785 ms, **p95 1,531 ms**, p99 3.4 s; 0 errors out of 300 |
 | First request after the warehouse suspends | about 3.4 s |
-| Tests | 275 pytest tests, 6 DAG-integrity tests (run inside the Airflow container), 39 dbt tests |
+| Tests | 324 pytest tests, 6 DAG-integrity tests (run inside the Airflow container), 39 dbt tests; CI runs them on every push |
 | Explorer search latency (Elasticsearch) | 16-80 ms per query, no warehouse wake-up |
 | Retrieval, 100 held-out queries | Hit@10 / MRR@10: keyword 23% / 0.110, vector 29% / 0.152, hybrid 30% / 0.143 (strict: the exact source posting; see docs/failure_analysis.md) |
 | Agent, 19 questions | correctness 0.95, faithfulness 0.82 (RAGAS, 18 judged), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents total |
@@ -96,6 +98,10 @@ set -a; . ./.env; set +a                                 # the API and the MCP s
 
 `docker compose --profile app up -d api` builds and starts the API (REST endpoints, explorer, chat page, agent and MCP server) from the `Dockerfile`. It needs only Elasticsearch (and `TOGETHER_API_KEY` for the chat): every endpoint, including the role, job-function and company overviews, is answered from the search index, so a deployment needs no warehouse. `API_BACKEND=mixed` or `snowflake` bring the warehouse back for those overviews. GitHub Actions (`.github/workflows/ci.yml`) runs the test suite and `dbt parse`, and builds the image and checks that it starts, on every push. A fresh clone without the dataset needs an empty `data/raw/jobs/job_skills.csv` (header `job_id,skill_abr`) for dbt to parse; the real file comes from the Kaggle download.
 
+## Observability
+
+The API exports Prometheus metrics on a private port (requests and response time per page route, cache hits, rate-limit rejections, chat questions with their outcome, cost and answer time, tool lookups), writes one JSON log line per request (no visitor addresses), and emits OpenTelemetry traces: every request is a trace, and each chat question adds a span per model call and per tool lookup, with token counts and cost but never the question text. `docker compose --profile app --profile observability up -d` starts Prometheus, Grafana (with the dashboard pre-loaded, `deploy/monitoring/grafana/dashboards/skillpulse.json`) and Tempo locally; the same configuration files run in the cluster, where none of them is public (`kubectl port-forward`, see `deploy/README.md`). A test checks that every metric the dashboard queries is really exported.
+
 ## Cloud deployment
 
 The serving layer runs on Google Kubernetes Engine (Autopilot), created with Terraform: Elasticsearch plus the API (explorer, chat, agent, MCP server), behind HTTPS with a managed certificate and a per-visitor rate limit. While the cluster is up it answers at `https://skillpulse.8.233.85.150.nip.io/explorer`; to save credits the cluster is torn down between demos (`deploy/teardown.sh`) and recreated in about 20 minutes with `terraform apply`, `deploy/deploy.sh` and `deploy/load_data.sh`. See `deploy/README.md` for the architecture, cost (about $2.60 a day while running) and what went wrong the first time.
@@ -119,7 +125,7 @@ Build started 2026-12-15.
 
 **Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
 
-Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
+Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Phase 3 is built apart from the demo video: containers, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), and Prometheus, Grafana and OpenTelemetry. React and Node are deliberately not part of this project (the explorer is plain HTML served by FastAPI). Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
 
 ## License
 

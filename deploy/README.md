@@ -34,6 +34,15 @@ deploy/load_data.sh                                    # copies the local postin
 The first run prints the address (`https://skillpulse.<ip>.nip.io`). The managed certificate can take 15 to 60 minutes to
 become active; until then HTTPS shows a certificate error.
 
+## Looking at the dashboards
+Prometheus, Grafana and Tempo are internal; reach them through a tunnel:
+```bash
+kubectl -n skillpulse port-forward svc/grafana 3000:3000        # then http://localhost:3000, user admin
+kubectl -n skillpulse get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d; echo
+```
+Dashboard: SkillPulse, SkillPulse API. Traces: Explore, data source Tempo, search `service.name = skillpulse-api`.
+They add about $0.08 an hour (three small pods); metrics and traces live in memory and are lost when the pods restart.
+
 ## Stop and start (the everyday commands)
 ```bash
 deploy/stop.sh      # ends the hourly cost; keeps the address, the registry and the node identity (about 25 cents a day)

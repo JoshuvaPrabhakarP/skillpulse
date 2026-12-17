@@ -290,7 +290,7 @@
 - [x] Terraform for cloud resources (GKE Autopilot, registry, static IP, node identity)
 - [x] Kubernetes deployment (live on GKE, HTTPS, network policy)
 - [x] GitHub Actions CI with pytest, dbt parse and an image smoke test (green on first run; CD comes with the deployment)
-- [ ] OpenTelemetry, Prometheus, Grafana dashboard
+- [x] OpenTelemetry, Prometheus, Grafana dashboard (plus JSON logs and Tempo traces)
 - [ ] Live demo URL, demo video, final README with metrics table
 
 ### Session log
@@ -337,6 +337,17 @@
 - First attempts to refresh the machines (deleting the pod, scaling to zero, cordoning) all failed for the same reason; recreating was faster than any workaround.
 **Metrics / results:** about $0.11 an hour while running (about $2.60 a day); trial credit $300.
 **Remaining / next step:** Prometheus metrics and a Grafana dashboard (3.3), the demo video and final README (3.7), then tear the cluster down to save credit. The cluster is currently running.
+
+### 2026-12-17 (Phase 3, step 3.3): observability, and what is left
+**What we did:** Added metrics, structured logs and tracing, deployed them to the cluster, and wrote the demo script.
+**How we did it:** `api/metrics.py` (Prometheus metrics with bounded label values: route templates, not raw paths, so scanners cannot create unlimited series; served on a separate private port), `api/logs.py` (one JSON line per request, no visitor address or user agent), `api/tracing.py` plus spans in the agent (one per model call and per tool lookup, with tokens and cost, never the question text), a Grafana dashboard of 10 panels, Tempo for traces. The same config files run in local compose and in Kubernetes. Prometheus, Grafana and Tempo are ClusterIP only.
+**Accomplished (verified):** local and in the cluster, traffic sent to the public address appears in Prometheus (route counts, chat spend), the dashboard and both data sources are provisioned in Grafana, and a chat question shows up in Tempo as one trace (request, agent, 2 model calls, tool lookup, MCP call). `/metrics` is a 404 from the Internet and the metrics port is unreachable. 324 tests pass; a test checks that every metric the dashboard queries is really exported.
+**Problems hit and fixes:**
+- The module-level `app` was rebuilt on every attribute lookup, so the metrics port served counters no request ever touched (target "up", zero series). Fixed by building it once, with a regression test.
+- A test double that raises on any attribute lookup exposed a fragile `hasattr` probe; replaced by an `isinstance` check.
+- Setting up logging removed the test harness's own log handler; it now only adds its handler once.
+- Grafana read its data-source config only at startup, so adding Tempo did nothing until a restart; `deploy.sh` now restarts Prometheus and Grafana after updating their config.
+**Remaining:** record the demo video (`docs/demo_script.md`; needs the cluster running), then stop the cluster (`deploy/stop.sh`). Phase 2 stays open until the 200 draft labels are reviewed and the extraction accuracy is measured.
 
 ---
 
