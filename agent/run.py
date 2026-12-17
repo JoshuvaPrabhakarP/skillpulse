@@ -17,11 +17,21 @@ from eval.run_eval import PRICES_PATH, _env, load_prices
 from extraction.llm_client import CostTracker, TogetherClient
 
 DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+# dollars per million (input, output) tokens: built in, so a container without the git-ignored data/ folder can still
+# enforce the spending cap. A price file (from `python -m extraction.list_models`) adds other models.
+DEFAULT_PRICES = {DEFAULT_MODEL: (0.24, 0.96)}
+
+
+def load_agent_prices(path=PRICES_PATH):
+    prices = dict(DEFAULT_PRICES)
+    if Path(path).exists():
+        prices.update(load_prices(json.loads(Path(path).read_text())))
+    return prices
 
 
 def make_llm(model, budget, tag="agent"):
     env = _env()
-    tracker = CostTracker(load_prices(json.loads(PRICES_PATH.read_text())), budget, log_path="data/eval/runs/llm_calls.jsonl")
+    tracker = CostTracker(load_agent_prices(), budget, log_path=os.getenv("LLM_CALL_LOG", "data/eval/runs/llm_calls.jsonl"))
     client = TogetherClient(env["TOGETHER_API_KEY"], tracker)
     return (lambda messages, tools: client.chat(model, messages, tools=tools, max_tokens=2000, tag=tag)), tracker
 

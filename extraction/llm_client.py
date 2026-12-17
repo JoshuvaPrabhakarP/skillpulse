@@ -47,6 +47,7 @@ class CostTracker:
         self.prices, self.budget, self.spent, self.calls = dict(prices), budget_usd, 0.0, 0
         self.log_path = Path(log_path) if log_path else None
         self._lock = threading.Lock()      # embedding batches run on several threads
+        self.log_failures = 0
 
     def price(self, model):
         if model not in self.prices:
@@ -65,11 +66,15 @@ class CostTracker:
             self.spent += cost
             self.calls += 1
         if self.log_path:
-            self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.log_path, "a") as f:
-                f.write(json.dumps(dict(ts=time.strftime("%Y-%m-%dT%H:%M:%S"), tag=tag, model=model,
-                                        prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
-                                        cost_usd=cost, latency_s=round(latency_s, 3))) + "\n")
+            try:
+                self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.log_path, "a") as f:
+                    f.write(json.dumps(dict(ts=time.strftime("%Y-%m-%dT%H:%M:%S"), tag=tag, model=model,
+                                            prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
+                                            cost_usd=cost, latency_s=round(latency_s, 3))) + "\n")
+            except OSError:
+                # the model call is already paid for: losing the answer over a log line would be worse than losing the line
+                self.log_failures += 1
         return cost
 
 

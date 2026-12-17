@@ -106,6 +106,31 @@ services:
       retries: 20
       start_period: 30s
 
+  api:
+    profiles: ["app"]            # opt-in: docker compose --profile app up -d api
+    build: .
+    image: skillpulse-api:dev
+    container_name: skillpulse-api
+    user: "1000:0"               # so the mounted (0600) Snowflake key is readable; Kubernetes uses a Secret with fsGroup instead
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
+      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE}
+      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE}
+      SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE}
+      SNOWFLAKE_PRIVATE_KEY_PATH: /secrets/snowflake/skillpulse_key.p8
+      TOGETHER_API_KEY: ${TOGETHER_API_KEY}
+      AGENT_BUDGET_USD: ${AGENT_BUDGET_USD:-1.0}
+      LLM_CALL_LOG: /tmp/llm_calls.jsonl
+    volumes:
+      - ${HOME}/.snowflake:/secrets/snowflake:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
   # --- Airflow (LocalExecutor: tasks run in the scheduler container, no Redis/Celery) ---
   airflow-init:
     <<: *airflow-common

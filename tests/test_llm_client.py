@@ -120,3 +120,11 @@ def test_unparseable_tool_arguments_become_an_error_marker_not_a_crash():
     c, _ = client(lambda r: httpx.Response(200, json=bad))
     call = c.chat("m/flash", [{"role": "user", "content": "hi"}], tools=[{}]).tool_calls[0]
     assert call["arguments"] is None and call["name"] == "search_postings"
+
+
+def test_an_unwritable_call_log_never_loses_the_answer_or_the_spending_total(tmp_path):
+    blocked = tmp_path / "afile"
+    blocked.write_text("not a directory")                       # makes <afile>/calls.jsonl impossible to create
+    c, t = client(lambda r: httpx.Response(200, json=OK), log=blocked / "calls.jsonl")
+    res = c.chat("m/flash", [{"role": "user", "content": "hi"}])
+    assert res.text and t.spent == pytest.approx(res.cost_usd) and t.log_failures == 1
