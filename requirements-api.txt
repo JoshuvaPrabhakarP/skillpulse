@@ -6,3 +6,4 @@ fastembed>=0.7   # local ONNX embeddings (BAAI/bge-small-en-v1.5): no serverless
 opentelemetry-sdk>=1.27
 opentelemetry-exporter-otlp-proto-http>=1.27
 opentelemetry-instrumentation-fastapi>=0.48b0
+prometheus-client>=0.20
