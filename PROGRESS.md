@@ -3,16 +3,16 @@
 > Update this file at the end of every work session. Be factual. Record only what was actually built and verified.
 
 **Started:** 2026-12-15
-**Current phase:** Phase 1 complete (2026-12-16); next: Phase 2 (AI layer)
-**Overall status:** 1 of 3 core phases complete
+**Current phase:** Phase 2 open (needs the labels reviewed and extraction accuracy measured); Phase 1 complete, Phase 3 built and live
+**Overall status:** 2 of 3 core phases complete
 
 ## Dashboard
 
 | Phase | Status | Started | Finished | Delivered |
 |---|---|---|---|---|
 | 1. Data pipeline MVP | Complete | 2026-12-15 | 2026-12-16 | Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake, Parquet, partitioning, lakehouse raw/cleaned layout, Airflow, retries and idempotency, Snowflake, dbt, dimensional modeling, data-quality validation, ELT, REST API design |
-| 2. AI layer | Not started | | | none yet |
-| 3. Platform | Not started | | | none yet |
+| 2. AI layer | Open: extraction accuracy unmeasured | 2026-12-16 | | none yet (built and measured: search, agent, MCP, retrieval and agent evals; claim after the extraction accuracy is measured) |
+| 3. Platform | Built and live (no demo video, by choice) | 2026-12-16 | 2026-12-17 | Docker, Kubernetes (GKE), Terraform, GitHub Actions CI, automated and system testing, observability (Prometheus, Grafana, OpenTelemetry, Tempo). Not claimed: React, Node.js, continuous delivery |
 | 4. Stretch (optional) | Not started | | | none yet |
 
 ## Metrics (fill in as measured)
@@ -291,7 +291,9 @@
 - [x] Kubernetes deployment (live on GKE, HTTPS, network policy)
 - [x] GitHub Actions CI with pytest, dbt parse and an image smoke test (green on first run; CD comes with the deployment)
 - [x] OpenTelemetry, Prometheus, Grafana dashboard (plus JSON logs and Tempo traces)
-- [ ] Live demo URL, demo video, final README with metrics table
+- [x] Live demo URL (`https://skillpulse.8.233.85.150.nip.io/explorer`) and final README with metrics table
+- [-] Demo video: dropped by the owner's decision (2026-12-17); `docs/demo_script.md` stays as a walkthrough guide
+- [x] Complete project documentation: `docs/PROJECT_DOCUMENTATION.md`
 
 ### Session log
 
@@ -348,6 +350,13 @@
 - Setting up logging removed the test harness's own log handler; it now only adds its handler once.
 - Grafana read its data-source config only at startup, so adding Tempo did nothing until a restart; `deploy.sh` now restarts Prometheus and Grafana after updating their config.
 **Remaining:** record the demo video (`docs/demo_script.md`; needs the cluster running), then stop the cluster (`deploy/stop.sh`). Phase 2 stays open until the 200 draft labels are reviewed and the extraction accuracy is measured.
+
+### 2026-12-17 (Phase 3 wrap-up): restart, full check, documentation
+**What we did:** Brought the cluster back up after a restart, verified everything, dropped the demo video (owner's decision) and wrote the complete project documentation.
+**How we did it:** `deploy/check.sh` right after a start showed 12 pass / 14 fail; `kubectl get pods` showed only 2 of 5 pods and no certificate, i.e. `deploy.sh` had stopped partway. Re-ran `deploy/deploy.sh` and `deploy/load_data.sh` (123,849 postings copied). Wrote `docs/PROJECT_DOCUMENTATION.md` from this log, the README and the deployment notes; corrected stale statements in the README (Phase 3 skills were still listed as unclaimed, costs were out of date).
+**Accomplished (verified):** `deploy/check.sh --tests`: 26 of 27 passed (5 pods Ready, certificate Active, 123,849 postings in the index, monitoring up, no Terraform drift, CI green); the one failure was the script's own test step. `pytest`: 324 passed, 1 skipped.
+**Problems hit and fixes:** `check.sh` judged the test run by the last line of output, which was a harmless Spark-bridge shutdown message, so it reported a failure while all tests passed. It now uses pytest's exit status. Lesson: judge a command by its exit status, and confirm a deployment finished before reading its failures.
+**Remaining / next step:** run `deploy/stop.sh` when done with the live site. Phase 2: review the 200 drafted postings in the labeling tool (dev 50 first), then the model bake-off, the test-set measurement against the baseline and the extraction failure analysis. Optional: a $25 budget alert, an updated LinkedIn post.
 
 ---
 

@@ -83,8 +83,10 @@ check "no AI-assistance wording in files git would publish" "! git ls-files -co 
 check "no AI-assistance wording in the commit history" "[ \$(git log --format=%B | grep -ciE 'cl[a]ude|anthrop[i]c|co-author[e]d') -eq 0 ]"
 if [ $TESTS = 1 ]; then
   section "6. Test suite"
-  OUT=$(.venv/bin/pytest -q 2>&1 | tail -1); echo "  ....  $OUT"
-  check "all tests pass" "echo '$OUT' | grep -q passed && ! echo '$OUT' | grep -q failed"
+  # judge by pytest's exit status: its last output line can be shutdown noise from the Spark bridge, not the summary
+  FULL=$(.venv/bin/pytest -q 2>&1) && TESTS_OK=1 || TESTS_OK=0
+  echo "  ....  $(echo "$FULL" | grep -E '[0-9]+ (passed|failed)' | tail -1)"
+  check "all tests pass" "[ $TESTS_OK = 1 ]"
 fi
 
 printf "\n\033[1mResult: %d passed, %d failed\033[0m\n" $PASS $FAIL

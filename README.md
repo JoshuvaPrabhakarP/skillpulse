@@ -104,7 +104,7 @@ The API exports Prometheus metrics on a private port (requests and response time
 
 ## Cloud deployment
 
-The serving layer runs on Google Kubernetes Engine (Autopilot), created with Terraform: Elasticsearch plus the API (explorer, chat, agent, MCP server), behind HTTPS with a managed certificate and a per-visitor rate limit. While the cluster is up it answers at `https://skillpulse.8.233.85.150.nip.io/explorer`; to save credits the cluster is torn down between demos (`deploy/teardown.sh`) and recreated in about 20 minutes with `terraform apply`, `deploy/deploy.sh` and `deploy/load_data.sh`. See `deploy/README.md` for the architecture, cost (about $2.60 a day while running) and what went wrong the first time.
+The serving layer runs on Google Kubernetes Engine (Autopilot), created with Terraform: Elasticsearch plus the API (explorer, chat, agent, MCP server), behind HTTPS with a managed certificate and a per-visitor rate limit. While the cluster is up it answers at `https://skillpulse.8.233.85.150.nip.io/explorer`; to save credits the cluster is stopped between demos (`deploy/stop.sh`) and recreated in about 20 minutes at the same address with `deploy/start.sh`. See `deploy/README.md` for the architecture, cost (about $0.14 an hour, $3.40 a day while running, about 25 cents a day stopped) and what went wrong the first time.
 
 ## Data
 
@@ -125,7 +125,11 @@ Build started 2026-12-15.
 
 **Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
 
-Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Phase 3 is built apart from the demo video: containers, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), and Prometheus, Grafana and OpenTelemetry. React and Node are deliberately not part of this project (the explorer is plain HTML served by FastAPI). Not claimed: Spark Structured Streaming (the Spark side reads the topic in batches), anything LLM, search or agent related (Phase 2), and Kubernetes, Terraform, React, CI and observability (Phase 3).
+**Phase 3 (platform): built and deployed 2026-12-17.** Skills demonstrated and demoable: Docker, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), automated testing, and observability with Prometheus, Grafana, OpenTelemetry and Tempo. There is no demo video; the live site and [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) stand in for it.
+
+Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Not claimed: React and Node (deliberately not part of this project; the explorer is plain HTML served by FastAPI), Spark Structured Streaming (the Spark side reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and anything LLM, search or agent related until Phase 2 closes.
+
+Full write-up of what was built, why, what went wrong and what was measured: [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
 
 ## License
 

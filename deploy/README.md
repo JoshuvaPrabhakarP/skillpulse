@@ -17,8 +17,9 @@ Kubernetes (`deploy/k8s`): Elasticsearch (one node, 10 GB disk, reachable only f
 certificate for `skillpulse.<ip>.nip.io`.
 
 ## Cost
-Running, about **$0.11 an hour: roughly $2.60 a day** (Elasticsearch pod about $0.06/h, API pod about $0.03/h, load balancer
-about $0.025/h, disk about $1 a month; Autopilot's cluster fee is covered by the monthly free-tier credit). The $300 trial credit
+Running, about **$0.14 an hour: roughly $3.40 a day** with the monitoring pods (Elasticsearch pod about $0.06/h, API pod about
+$0.03/h, load balancer about $0.025/h, disk about $1 a month; Autopilot's cluster fee is covered by the monthly free-tier credit;
+the cost figure comes from `deploy/check.sh`, which meters the real cluster). The $300 trial credit
 covers about three and a half months of continuous running, or far longer if the cluster only exists around demos.
 `deploy/stop.sh` ends the hourly cost (leaving about 25 cents a day for the reserved address and the stored image); `deploy/teardown.sh` removes everything.
 
