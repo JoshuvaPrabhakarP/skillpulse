@@ -77,7 +77,7 @@ case "$CI" in
 esac
 check "everything is committed" "[ -z \"\$(git status --porcelain)\" ]"
 check "local main equals GitHub main (nothing unpushed)" "[ \"\$(git rev-parse HEAD)\" = \"\$(git rev-parse origin/main)\" ]"
-check "the repository is private" "[ \"\$(gh repo view --json visibility --jq .visibility)\" = PRIVATE ]"
+check "the repository is public" "[ \"\$(gh repo view --json visibility --jq .visibility)\" = PUBLIC ]"
 check "no secrets in files git would publish" "! git ls-files -co --exclude-standard | xargs grep -lE 'BEGIN (RSA |EC )?PRIVATE KEY|TOGETHER_API_KEY=[A-Za-z0-9]{20,}' 2>/dev/null | grep -q ."
 check "no AI-assistance wording in files git would publish" "! git ls-files -co --exclude-standard | xargs grep -liE 'cl[a]ude|anthrop[i]c|ai[- ]assiste[d]|co-author[e]d' 2>/dev/null | grep -q ."
 check "no AI-assistance wording in the commit history" "[ \$(git log --format=%B | grep -ciE 'cl[a]ude|anthrop[i]c|co-author[e]d') -eq 0 ]"
