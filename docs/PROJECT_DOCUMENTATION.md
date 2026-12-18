@@ -20,7 +20,7 @@ Build started 2026-12-15. Documented as of 2026-12-17 (updated after the extract
 13. [Operating it](#13-operating-it)
 14. [Decisions log](#14-decisions-log)
 15. [Problems hit and what they taught](#15-problems-hit-and-what-they-taught)
-16. [Skills: claimable and not](#16-skills-claimable-and-not)
+16. [Scope: built and not built](#16-scope-built-and-not-built)
 17. [Known limitations](#17-known-limitations)
 18. [What is left](#18-what-is-left)
 19. [Repository map](#19-repository-map)
@@ -34,7 +34,7 @@ A job-market intelligence platform. It answers: *which skills, roles and compani
 
 A public dataset of 123,849 LinkedIn postings is replayed as a stream through Kafka, cleaned into a Delta Lake with PySpark, checked by a data-quality gate, loaded into Snowflake and modeled with dbt. The postings are also indexed in Elasticsearch (text search) and embedded into pgvector (meaning search). A web explorer lets you pick a role and salary range and see the matching postings and the skills they ask for. A chat page answers questions through an agent that calls tools over an MCP server. The serving layer runs on Google Kubernetes Engine with Terraform, CI, Prometheus, Grafana and OpenTelemetry tracing.
 
-The project was designed so that every skill it claims is one that was actually built, tested and can be demonstrated.
+The project was designed so that everything it describes was actually built, tested and can be demonstrated.
 
 ## 2. Status at a glance
 
@@ -142,10 +142,10 @@ What each part does, and why it is in the project.
 
 **Built 2026-12-15 to 2026-12-16.** Result: stream to Snowflake to API works end to end; quality checks pass; README, diagram and metrics recorded.
 
-1. **Lake .** Producer (key = `job_id`, rate-limited against a fixed schedule, retries on a full buffer, delivery counting). `raw_ingest` reads from the offsets after the highest stored one and inserts with a `MERGE` on (partition, offset). `clean` parses, types, dedupes and upserts by date partition. 44 tests first.
-2. **Orchestration and quality .** Airflow added to Compose; DAG with retries; the 9-check quality gate; a negative test pointed the gate at a deliberately corrupted copy (null and duplicate `job_id`) and it failed 3 checks and exited 1.
-3. **Warehouse .** Snowflake load with staging, `MERGE` and control totals. First load inserted 123,849; second inserted 0 and updated 123,849, leaving the table unchanged.
-4. **Modeling and API .** dbt star schema and tests; FastAPI endpoints with cache and rate limiting; latency measured; README written.
+1. **Lake.** Producer (key = `job_id`, rate-limited against a fixed schedule, retries on a full buffer, delivery counting). `raw_ingest` reads from the offsets after the highest stored one and inserts with a `MERGE` on (partition, offset). `clean` parses, types, dedupes and upserts by date partition. 44 tests first.
+2. **Orchestration and quality.** Airflow added to Compose; DAG with retries; the 9-check quality gate; a negative test pointed the gate at a deliberately corrupted copy (null and duplicate `job_id`) and it failed 3 checks and exited 1.
+3. **Warehouse.** Snowflake load with staging, `MERGE` and control totals. First load inserted 123,849; second inserted 0 and updated 123,849, leaving the table unchanged.
+4. **Modeling and API.** dbt star schema and tests; FastAPI endpoints with cache and rate limiting; latency measured; README written.
 
 ## 7. Phase 2: AI layer
 
@@ -315,7 +315,7 @@ The local pipeline and the full run commands are in the README ("Run it"). The T
 | 2026-12-16 | Local embeddings (fastembed) | No Together embedding model was serverless; avoided hourly billing |
 | 2026-12-16 | Review-mode labeling with a draft model that is excluded from scoring | Writing 200 labels from scratch was the wrong job; the exclusion rule limits anchoring |
 | 2026-12-16 | LLM extraction on tech postings only (planned) | All 124k would cost about $45; the dictionary covers the rest |
-| 2026-12-16 | Explorer kept as the UI; React/Node skipped | Chosen UI; those skills are therefore not claimed |
+| 2026-12-16 | Explorer kept as the UI; React/Node skipped | Chosen UI; so they are not part of the project |
 | 2026-12-16 | Google Cloud (GKE Autopilot) | No idle node pool; fits the credit |
 | 2026-12-17 | Elasticsearch serves every endpoint in the cloud | No warehouse credentials in the cluster; Snowflake trial ends soon |
 | 2026-12-17 | `stop.sh`/`start.sh` via a Terraform `cluster_enabled` switch | Keeps the address and registry while the cluster is off |
@@ -352,23 +352,20 @@ The local pipeline and the full run commands are in the README ("Run it"). The T
 | Labeled postings were accepted without review | Review of model drafts invites rubber-stamping (4 of 7 hand-reviewed postings saved within seconds) | The reference labels now state their origin everywhere; the draft model and the reviewer are excluded from scoring |
 | After `start.sh`, 14 checks failed | Deployment had stopped partway (2 of 5 pods) | Re-ran `deploy.sh` and `load_data.sh`; 26 of 27 then passed. **Check the cluster is fully deployed before judging a failure** |
 
-## 16. Skills: claimable and not
+## 16. Scope: built and not built
 
-The project's rule: claim a skill only after the phase that uses it has shipped, been tested and can be demonstrated.
+**Built, tested and running:**
+- *Data pipeline:* Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lakehouse layout, Airflow with retries and idempotency, Snowflake, dbt star schema, data-quality validation, ELT, and a FastAPI trend API with caching and rate limiting.
+- *AI layer:* LLM APIs with a hard spending cap and cost/latency logging, structured-output extraction, hybrid search (Elasticsearch and pgvector), an MCP server and client, a LangGraph agent, and evaluation of retrieval (Hit@10, MRR), the agent (correctness, faithfulness) and the extractor (precision, recall, F1). Extraction is measured against labels reviewed by a stronger model, not hand-labeled.
+- *Platform:* Docker, GitHub Actions CI, Terraform and Kubernetes on GKE, HTTPS, automated and system testing with pytest, and observability with Prometheus, Grafana, OpenTelemetry and Tempo.
+- *Stretch:* a LoRA fine-tune of the extractor, served from a temporary dedicated GPU endpoint and measured (section 20).
 
-**Claimable now (built, tested, running):**
-- *Phase 1:* Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake, Parquet and partitioning, lakehouse raw/cleaned design, Airflow with retries and idempotency, Snowflake, dbt, dimensional modeling, data-quality validation, ELT, REST API design (FastAPI, caching, rate limiting).
-- *Phase 3:* Docker and containerization, Kubernetes (GKE), Terraform, GitHub Actions CI, automated and system testing with pytest, observability with Prometheus, Grafana, OpenTelemetry and Tempo, and structured logs. Cloud security basics (least privilege, network policy, secrets).
-
-- *Phase 2:* LLM APIs (with a hard spending cap and cost/latency logging), structured-output extraction, document processing, context engineering, agentic workflows (LangGraph), MCP (server and client over stdio), vector databases (pgvector), Elasticsearch, model serving with FastAPI, and AI/LLM evaluation (retrieval Hit@10 and MRR, agent correctness and faithfulness, extraction precision, recall and F1). **Describe the extraction evaluation as measured against labels reviewed by a stronger model, not as hand-labeled.**
-
-- *Phase 4 (partial):* LoRA fine-tuning of an open model (training-data generation, supervised fine-tune with loss on the answer only, evaluation against the same test set) and serving it from a dedicated GPU endpoint, with the measured result that it did not beat the API model.
-
-**Not claimed (not built, or deliberately not part of this project):**
+**Not built, or deliberately not part of this project:**
 - React and Node.js (the explorer is plain HTML served by FastAPI)
-- Spark Structured Streaming and "real-time streaming" (Spark reads Kafka in batches)
-- Continuous delivery (CI exists; deployment is by script)
-- Human-verified extraction accuracy (the answer key is model-reviewed), Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
+- Spark Structured Streaming (Spark reads Kafka in batches)
+- Continuous delivery (CI runs on every push; deployment is by script)
+- Human-verified extraction accuracy (the answer key is model-reviewed)
+- Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
 - MongoDB and PostgreSQL as application stores (Postgres holds only Airflow metadata and the vectors)
 
 ## 17. Known limitations
@@ -386,11 +383,11 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 
 ## 18. What is left
 
-1. **Optional, strengthens the claim:** hand-check about 20 postings against the reviewer's labels to measure how often the reviewer is right.
+1. **Optional, strengthens the result:** hand-check about 20 postings against the reviewer's labels to measure how often the reviewer is right.
 2. **Optional:** run the winning extractor over the tech postings (about 8,700, roughly $10 at the measured cost) and switch the explorer from dictionary skills to model skills; today the explorer still uses the dictionary.
 3. **Run `deploy/stop.sh`** when finished with the live site, to end the hourly cost.
 4. **Optional:** a budget alert, and a refreshed LinkedIn post and project text with the final numbers.
-5. **Phase 4 stretch:** LoRA done (section 20). Not started and not claimed: Modal serving (needs a new account), Temporal, Datadog. Jenkins/GitLab and the Azure variant are skipped by choice.
+5. **Phase 4 stretch:** LoRA done (section 20). Not started: Modal serving (needs a new account), Temporal, Datadog. Jenkins/GitLab and the Azure variant are skipped by choice.
 
 ## 19. Repository map
 
@@ -445,4 +442,3 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 - A wait loop that read the wrong field left a GPU running unnoticed for 30 minutes. Fix: read the state from the deployment record, bound every wait, and always tear down in an exit trap.
 - Scoring a slow model serially took 1.5 hours of GPU time. Next time: score with parallel workers to halve the bill.
 
-**Skills this supports (built and measured):** LoRA fine-tuning, training-data generation with a teacher model, evaluation of a fine-tuned model, dedicated GPU model serving, cost/benefit analysis. **Not built:** Modal/Fireworks/Baseten serving, Temporal, Datadog.

@@ -1,6 +1,10 @@
 # SkillPulse
 
-A job-market intelligence platform: which kinds of roles, companies and skills show up in job postings, and what do they pay? Phase 1 (the data pipeline and trend API) is built. Phase 2 (search, an MCP server, an agent that answers questions about the data, and LLM skill extraction) is built and measured; the extraction answer key was written by a reviewer model, not by hand, so its numbers are agreement with that reviewer.
+A job-market intelligence platform: which kinds of roles, companies and skills show up in job postings, and what do they pay? It replays 123,849 LinkedIn postings through Kafka, processes them with PySpark into a Delta lake, loads them into Snowflake behind a data-quality gate, models them with dbt, and serves them through a FastAPI trend API, a search-backed explorer and an agent that answers questions about the data through an MCP server.
+
+**Live demo:** https://skillpulse.8.233.85.150.nip.io/explorer (the cluster is stopped between demos to save credits; if the link does not load, it is stopped and takes about 20 minutes to bring back).
+
+**Headline results** (full table below): skills extracted by an LLM score 78.6% F1 against 39.4% for a keyword baseline on 150 held-out postings; the daily pipeline is idempotent and passes its data-quality gate; the whole system runs on Kubernetes (GKE) with Terraform, CI, and a Grafana dashboard. The extraction answer key was written by a reviewer model, not by hand, so those numbers are agreement with that reviewer.
 
 ## Architecture
 
@@ -13,7 +17,7 @@ flowchart LR
     CL --> Q{"Quality gate<br/>9 checks"}
     Q -->|pass| L["Load: Parquet to stage,<br/>COPY, MERGE"]
     L --> SF[("Snowflake<br/>RAW.POSTINGS")]
-    SF --> EX["Skill extraction<br/>keyword baseline, LLM next"]
+    SF --> EX["Skill extraction<br/>keyword baseline, LLM measured"]
     EX --> DBT["dbt: staging, role rules,<br/>star schema, tests"]
     DBT --> M[("Marts: fact_postings,<br/>dim_company, dim_role,<br/>aggregates")]
     SF --> ES[("Elasticsearch<br/>text search, skill counts")]
@@ -122,15 +126,14 @@ Things to know before reading the numbers:
 
 ## Status
 
-Build started 2026-12-15.
+Built 2026-12-15 to 2026-12-18.
 
-**Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
+- **Data pipeline and trend API:** done. Kafka, PySpark, Delta Lake, Airflow, Snowflake, dbt, FastAPI.
+- **AI layer:** done and measured. LLM extraction, hybrid search (Elasticsearch and pgvector), an MCP server, a LangGraph agent, and evaluations of retrieval, the agent and the extractor.
+- **Platform:** done and deployed. Docker, GitHub Actions CI, Terraform and Kubernetes on Google Cloud, Prometheus, Grafana, OpenTelemetry and Tempo.
+- **Stretch:** a LoRA fine-tune of the extractor, served from a temporary GPU endpoint and measured; it scored below the API model, so the API model stays in use (section 20 of the documentation).
 
-**Phase 3 (platform): built and deployed 2026-12-17.** Skills demonstrated and demoable: Docker, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), automated testing, and observability with Prometheus, Grafana, OpenTelemetry and Tempo. There is no demo video; the live site and [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) stand in for it.
-
-**Phase 4 (stretch): in progress.** Done and measured: LoRA fine-tune of the extractor, served from a temporary dedicated GPU endpoint (since deleted); result and cost in [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) section 20. Not built: Modal, Temporal, Datadog.
-
-**Phase 2 (AI layer): built and measured 2026-12-17.** Demonstrated: LLM APIs with a hard spending cap, structured-output extraction, hybrid search (Elasticsearch and pgvector), an MCP server, a LangGraph agent, and evaluation of retrieval, the agent and the extractor. The extraction answer key is model-reviewed, not hand-labeled (7 of 200 postings were reviewed by hand), so it is described as agreement with a reviewer model. Not claimed: React and Node (deliberately not part of this project; the explorer is plain HTML served by FastAPI), Spark Structured Streaming (the Spark side reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and human-verified extraction accuracy.
+Not part of the project: React and Node (the explorer is plain HTML served by FastAPI), Spark Structured Streaming (Spark reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and human-verified extraction accuracy.
 
 Full write-up of what was built, why, what went wrong and what was measured: [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
 

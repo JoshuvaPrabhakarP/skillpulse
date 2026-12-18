@@ -45,7 +45,7 @@
 
 ### Remaining to do
 - [x] Repo, README skeleton, folder layout
-- [x] Docker Compose: Kafka, Postgres (Airflow deferred to , when the DAG exists)
+- [x] Docker Compose: Kafka, Postgres (Airflow added later, when the DAG exists)
 - [x] Docker Compose: add Airflow (3.4.1, LocalExecutor, custom image with Java + pinned deps, verified running a task that imports our Spark code and reaches Kafka)
 - [x] Choose public dataset and check its license
 - [x] Kafka producer replaying postings
@@ -63,7 +63,7 @@
 
 (Add one entry per session using the template below.)
 
-### 2026-12-15: Foundations  and the lake 
+### 2026-12-15: Foundations and the lake
 **What we did:** Built the repo skeleton, local Kafka + Postgres, a Kafka replay producer, and the PySpark raw -> cleaned Delta lake, test-first.
 **How we did it:**
 - Docker Compose: `apache/kafka:3.9.0` in KRaft mode (no Zookeeper) with a host listener (`localhost:9092`) and an internal one (`kafka:19092`) for future containers; `postgres:16`; named volumes and healthchecks.
@@ -83,9 +83,9 @@
 - Spark 4 ANSI mode raised on casting `''` to a number: switched to `try_cast`.
 - The salary logic dropped about 6,300 postings that only have `med_salary` (found by checking why salary coverage looked low, not by a test): added failing tests, then used the range if present, else `med_salary`. Coverage went from 29,328 to 35,564 rows; the re-run updated rows in place.
 **Metrics / results:** see the Metrics table. Dataset caveats: all industries (tech is about 5%), and listings span only 2024-03-24 to 2024-04-20 on 13 distinct dates, so results are a snapshot by role/company/skill, not a trend over time. Salary is plausible-range USD only (10k-1M per year after annualizing; hourly x2080).
-**Remaining / next step:** add Airflow to Compose, DAG (ingest -> transform -> load -> quality checks) with retries and idempotent loads, Snowflake trial account and load. Note: the raw layer is currently a batch read of the topic, not Structured Streaming; decide whether to claim "streaming" only after that is settled. Data-quality tests and the "pass rate" metric do not exist yet.
+**Remaining / next step:** add Airflow to Compose, DAG (ingest -> transform -> load -> quality checks) with retries and idempotent loads, Snowflake trial account and load. Note: the raw layer is currently a batch read of the topic, not Structured Streaming; decide whether to call it streaming only after that is settled. Data-quality tests and the "pass rate" metric do not exist yet.
 
-### 2026-12-15 (later): so far - Airflow, DAG, quality gate
+### 2026-12-15 (later): Airflow, DAG, quality gate
 **What we did:** Added Airflow to Compose, wrote the pipeline DAG and a data-quality gate, ran it end to end through the scheduler. Snowflake load (3.4/3.5) not started: it needs a Snowflake trial account.
 **How we did it:**
 - Airflow 3.4.1, LocalExecutor (the official file uses Celery + Redis; Redis is outside the section 4 table). Custom image (`airflow/Dockerfile`): official image + JRE + pinned requirements under Airflow's constraints; repo mounted at `/opt/project` so tasks run the same `spark/` modules as the host. Metadata in a separate `airflow` database in the existing Postgres.
@@ -97,7 +97,7 @@
 - Negative test: pointing the quality job at a deliberately corrupted copy (null and duplicate job_id) failed 3 checks and exited 1.
 - A real failure exercised the retries: a task failed, was retried with backoff, then marked failed with downstream tasks `upstream_failed`, so nothing ran on bad input.
 **Problems hit and fixes:**
-- bug found: the Kafka volume was mounted at `/var/lib/kafka/data` but the image logs to `/tmp/kraft-combined-logs`, so the volume held nothing and `docker compose down` deleted the topic. Fixed with `KAFKA_LOG_DIRS`; verified the offsets (123,849) survive a forced container recreate. Because the raw table stores Kafka offsets, the lake had to be reset and rebuilt after the topic was lost: the raw layer is tied to the life of its topic.
+- Early bug found: the Kafka volume was mounted at `/var/lib/kafka/data` but the image logs to `/tmp/kraft-combined-logs`, so the volume held nothing and `docker compose down` deleted the topic. Fixed with `KAFKA_LOG_DIRS`; verified the offsets (123,849) survive a forced container recreate. Because the raw table stores Kafka offsets, the lake had to be reset and rebuilt after the topic was lost: the raw layer is tied to the life of its topic.
 - `delta-spark` caps `importlib_metadata` below Airflow's pin: installed with `--no-deps` and import-checked at build.
 - Constraints file was for Python 3.12 but the image runs 3.13: the Dockerfile now derives the version.
 - Containers run as host uid 1000, image owns files as 50000: the Spark jar cache directory is world-writable.
@@ -106,7 +106,7 @@
 **Metrics / results:** see the Metrics table (pipeline run time, quality pass rate).
 **Remaining / next step:** 3.4 load cleaned data to Snowflake (needs the Snowflake trial account details in `.env`), 3.5 idempotent load via staging table + MERGE, prove with two DAG runs. Quality pass rate so far covers only the checks implemented; it has not been run against a known-bad load in the DAG itself (only via the standalone negative test).
 
-### 2026-12-16: finished - Snowflake load
+### 2026-12-16: Snowflake load
 **What we did:** Set up Snowflake, wrote the load, added it to the DAG after the quality gate, proved it idempotent and checked it against the Delta source.
 **How we did it:**
 - Snowflake trial (started 2026-12-16, 30 days, so it ends about 2027-01-15): `docs/snowflake_setup.sql` creates an XSMALL warehouse (auto-suspend 60s) with a 25-credit resource monitor, database `SKILLPULSE` with `STAGING`/`RAW`/`ANALYTICS` schemas, and a least-privilege `SKILLPULSE_ROLE` plus a service user `SKILLPULSE_SVC` that logs in with an RSA key pair (the private key lives in `~/.snowflake/`, outside the repo, and is mounted read-only into Airflow). A scheduled job cannot answer an MFA prompt, which is why it is not a password.
@@ -120,9 +120,9 @@
 - Every `listed_at` in Snowflake was 7 hours early. The account's session time zone is America/Los_Angeles and the Parquet instants were loaded as LA wall-clock time. Row counts and most totals still matched, so it was only found by comparing timestamps directly. Fixed by pinning the connection to `TIMEZONE=UTC`; a re-run corrected the rows in place via the MERGE. The load now compares min/max timestamps with the source on every run, so this class of bug fails the job. Anything else that connects to Snowflake (dbt, the API) must also use UTC.
 - The Snowsight Run button runs only the statement under the cursor; the setup script needed "Run all".
 **Metrics / results:** see the Metrics table. Quality pass rate is still 9/9 on every run.
-**Remaining / next step:** dbt dimensional models (`fact_postings`, `dim_skill`, `dim_company`, `dim_role`) in `ANALYTICS` with tests; FastAPI trend endpoints with rate limiting; record API p95; README architecture diagram. Open issue for Phase 2: the Snowflake trial ends about 2027-01-15, before the agent/MCP work over the warehouse; decide then whether to upgrade or serve from elsewhere. `dim_skill` will need the Phase 2 LLM extraction; the dataset's own skill tags are only about 35 coarse categories, so can use those as a placeholder and must say so.
+**Remaining / next step:** dbt dimensional models (`fact_postings`, `dim_skill`, `dim_company`, `dim_role`) in `ANALYTICS` with tests; FastAPI trend endpoints with rate limiting; record API p95; README architecture diagram. Open issue for Phase 2: the Snowflake trial ends about 2027-01-15, before the agent/MCP work over the warehouse; decide then whether to upgrade or serve from elsewhere. `dim_skill` will need the Phase 2 LLM extraction; the dataset's own skill tags are only about 35 coarse categories, so the first models use those as a placeholder and must say so.
 
-### 2026-12-16 (later): - dbt models, trend API, Phase 1 wrap-up
+### 2026-12-16 (later): dbt models, trend API, Phase 1 wrap-up
 **What we did:** Built the dbt dimensional models and tests on Snowflake, added dbt to the Airflow DAG, wrote the FastAPI trend API with caching and rate limiting, measured latency, and wrote the README.
 **How we did it:**
 - dbt 1.12 (Snowflake adapter) with key-pair auth and a UTC session hook. Models: staging views, `int_posting_roles`, marts `fact_postings`, `dim_company`, `dim_role`, `dim_job_function`, `bridge_posting_job_function`, plus three aggregates for the API. Role families come from title regex rules held in a seed (`role_family_rules`), checked by a 34-title golden-set test.
@@ -231,7 +231,7 @@
 - My first saved label had no skills and the wrong family (an Applied AI posting filed as Data Engineering), and finished postings were hidden, so it could not be reopened; it would have skewed the dev metrics. Added a "Review labeled" dropdown that reopens any saved posting.
 **Remaining / next step:** I put `TOGETHER_API_KEY` in `.env` and label the dev postings. Then: list models and prices, bake-off of 2-3 models on the dev set (cost vs accuracy), pick one, run on the 150 test postings, write the failure analysis. After that: Elasticsearch, pgvector, MCP server, LangGraph agent, RAGAS, chat UI.
 
-### 2026-12-16 : Elasticsearch search serving the explorer; the embedding provider problem
+### 2026-12-16 (Phase 2): Elasticsearch search serving the explorer; the embedding provider problem
 **What we did:** Put all postings in Elasticsearch, moved the explorer onto it, and prepared pgvector for meaning-based search.
 **How we did it:**
 - Compose: Elasticsearch 9.2 (single node, 1 GB heap, bound to localhost, security off for development) and the Postgres image swapped to `pgvector/pgvector:pg16` (same Postgres 16 data format; existing data and the Airflow database came through untouched).
@@ -247,7 +247,7 @@
 - No embedding model on the Together account is serverless: `BAAI/bge-base-en-v1.5` and every other candidate returns "non-serverless" (dedicated endpoint, billed by the hour). Not used, to protect the credit balance.
 **Remaining / next step:** Decision needed on where embeddings come from (local model via an added library, a paid dedicated endpoint, or skipping vectors). The vector store, embedding job, hybrid ranking (reciprocal rank fusion) and retrieval metrics are already written and tested with fakes; only the embedding source is open. Then: retrieval evaluation (Hit@10, MRR), MCP server, LangGraph agent, RAGAS, chat UI.
 
-### 2026-12-16 : vectors, retrieval eval, MCP server, agent, agent eval, chat page
+### 2026-12-16 (Phase 2): vectors, retrieval eval, MCP server, agent, agent eval, chat page
 **What we did:** Finished everything in Phase 2 that does not depend on the hand-labeled data: meaning-based search, its evaluation, an MCP server, a LangGraph agent, an agent evaluation, and a chat page. Skill extraction accuracy (the core of the phase) is NOT done: it needs the 200 labels.
 **How we did it:**
 - Embeddings: no Together model is serverless for embeddings (all "non-serverless", billed by the hour), so embeddings run locally with fastembed (`BAAI/bge-small-en-v1.5`, 384 dimensions, title plus the first 800 characters) into pgvector in the existing Postgres. All 111,121 non-repost postings embedded in 52 minutes at about 36 per second, at no cost.
@@ -285,7 +285,7 @@
 ## Phase 3: Platform
 
 ### Remaining to do
-- [x] Decision: no React/Node. The explorer (plain HTML served by FastAPI) was chosen as the final UI and tagged `explorer-v1`; React and Node are therefore not claimed
+- [x] Decision: no React/Node. The explorer (plain HTML served by FastAPI) was chosen as the final UI and tagged `explorer-v1`; React and Node are therefore not part of the project
 - [~] Dockerize all services: API/agent/MCP image done (`Dockerfile`, 425 MB, compose profile `app`); Airflow already has its own image; Kafka, Postgres and Elasticsearch use official images
 - [x] Terraform for cloud resources (GKE Autopilot, registry, static IP, node identity)
 - [x] Kubernetes deployment (live on GKE, HTTPS, network policy)
@@ -353,7 +353,7 @@
 
 ### 2026-12-17 (Phase 3 wrap-up): restart, full check, documentation
 **What we did:** Brought the cluster back up after a restart, verified everything, dropped the demo video (owner's decision) and wrote the complete project documentation.
-**How we did it:** `deploy/check.sh` right after a start showed 12 pass / 14 fail; `kubectl get pods` showed only 2 of 5 pods and no certificate, i.e. `deploy.sh` had stopped partway. Re-ran `deploy/deploy.sh` and `deploy/load_data.sh` (123,849 postings copied). Wrote `docs/PROJECT_DOCUMENTATION.md` from this log, the README and the deployment notes; corrected stale statements in the README (Phase 3 skills were still listed as unclaimed, costs were out of date).
+**How we did it:** `deploy/check.sh` right after a start showed 12 pass / 14 fail; `kubectl get pods` showed only 2 of 5 pods and no certificate, i.e. `deploy.sh` had stopped partway. Re-ran `deploy/deploy.sh` and `deploy/load_data.sh` (123,849 postings copied). Wrote `docs/PROJECT_DOCUMENTATION.md` from this log, the README and the deployment notes; corrected stale statements in the README (Phase 3 was still listed as not started, costs were out of date).
 **Accomplished (verified):** `deploy/check.sh --tests`: 26 of 27 passed (5 pods Ready, certificate Active, 123,849 postings in the index, monitoring up, no Terraform drift, CI green); the one failure was the script's own test step. `pytest`: 324 passed, 1 skipped.
 **Problems hit and fixes:** `check.sh` judged the test run by the last line of output, which was a harmless Spark-bridge shutdown message, so it reported a failure while all tests passed. It now uses pytest's exit status. Lesson: judge a command by its exit status, and confirm a deployment finished before reading its failures.
 **Remaining / next step:** run `deploy/stop.sh` when done with the live site. Phase 2: review the 200 drafted postings in the labeling tool (dev 50 first), then the model bake-off, the test-set measurement against the baseline and the extraction failure analysis. Optional: a $25 budget alert, an updated LinkedIn post.
