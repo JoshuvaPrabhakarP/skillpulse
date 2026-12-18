@@ -108,6 +108,7 @@ def main(argv=None):
     ap.add_argument("--model", required=True, help="the reviewer: a stronger model that is not scored later")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--budget", type=float, default=3.0)
+    ap.add_argument("--max-tokens", type=int, default=8000, help="reasoning models spend most of this thinking, so keep it generous")
     ap.add_argument("--workers", type=int, default=6, help="parallel model calls")
     ap.add_argument("--labels", default=LABELS_PATH, help="label file to add to (use a scratch file to compare reviewers)")
     args = ap.parse_args(argv)
@@ -124,7 +125,7 @@ def main(argv=None):
     prices = load_prices(json.loads(PRICES_PATH.read_text()))
     tracker = CostTracker(prices, args.budget, log_path="data/eval/runs/llm_calls.jsonl")
     extractor = ReviewExtractor(TogetherClient(env["TOGETHER_API_KEY"], tracker, timeout=300), args.model,
-                                response_format=JSON_SCHEMA_FORMAT, max_tokens=4000, tag="auto_review")
+                                response_format=JSON_SCHEMA_FORMAT, max_tokens=args.max_tokens, tag="auto_review")
     store = LabelStore(args.labels)
 
     def progress(n, total, s):

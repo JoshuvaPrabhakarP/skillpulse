@@ -2,7 +2,7 @@
 
 A complete record of what was built, how, why, what went wrong, what was measured and what is not done. Facts only: where something is unmeasured or unbuilt, it says so.
 
-Build started 2026-12-15. Documented as of 2026-12-17.
+Build started 2026-12-15. Documented as of 2026-12-17 (updated after the extraction measurement).
 
 ## Contents
 1. [What SkillPulse is](#1-what-skillpulse-is)
@@ -40,11 +40,11 @@ The project was designed so that every skill it claims is one that was actually 
 | Phase | Status | Notes |
 |---|---|---|
 | 1. Data pipeline | **Complete** (2026-12-16) | Stream to Snowflake to API, quality gate, Airflow, dbt |
-| 2. AI layer | **Open: one piece left** | Search, agent, MCP, retrieval and agent evals are done. The LLM extractor's accuracy is **not measured**: it needs the 200 draft labels reviewed by hand |
+| 2. AI layer | **Complete** (2026-12-17), with one caveat | Search, agent, MCP, retrieval and agent evals, and skill extraction measured: **78.6% skills F1 on 150 test postings vs 39.4% for the dictionary baseline**. The caveat: the answer key was written by a reviewer model, not by hand (section 7) |
 | 3. Platform | **Built and live** (2026-12-17) | Docker, CI, Terraform, GKE, HTTPS, monitoring. React/Node deliberately skipped; no demo video (dropped by choice) |
 | 4. Stretch | Not started | Nothing from this phase is claimed |
 
-Live check on 2026-12-17: 26 of 27 automated checks passed on the first full run; the one failure was a bug in the check script itself (fixed), and all 324 tests pass.
+Live check on 2026-12-17: 26 of 27 automated checks passed on the first full run; the one failure was a bug in the check script itself (fixed). 336 tests pass.
 
 ## 3. Architecture
 
@@ -159,12 +159,39 @@ What each part does, and why it is in the project.
 - **Agent evaluation** (19 questions with expected answers computed from the data): correctness 0.95, RAGAS faithfulness 0.82 (18 judged by a different model family), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents total.
 - **Chat** (`/chat`, `POST /ask`): its own limit of 6 questions a minute, a spending cap, tool lookups listed under each answer.
 
-### Not done
-- The 200 drafts need human review (about 2 hours, 50 dev postings first).
-- Then: bake-off of 2-3 serverless models on the dev set (not `Step-5`), the winner on the 150 test postings against the baseline, and the extraction failure analysis.
-- **Until then the extraction accuracy is unmeasured and no extraction accuracy is claimed anywhere.**
+### How the answer key was built, and how it differs from the plan
+The brief called for about 200 hand-labeled postings. That is not what was done, and the difference matters for what can be claimed.
 
-Failure analysis so far (retrieval and agent) is in [failure_analysis.md](failure_analysis.md).
+1. A model (`Step-5`) **drafted** all 200 sampled postings (skills, role family, salary): 200 of 200 parsed, 14.5 skills on average.
+2. A labeling tool was built so a person could review the drafts. In real use the review was slow and the drafts were mostly accepted unchanged: of the 7 postings reviewed by hand, 4 were accepted within seconds, so those are not independent checks. By the owner's decision the review was automated.
+3. A stronger model (`Kimi K3.1 Pro`) **reviewed** every draft against the labeling rules and wrote the final label. It changed 159 of the 193 drafts it reviewed (82%), mainly by removing vague items and adding missed ones (14.5 skills per draft became 12.7 per label).
+4. Neither the drafter nor the reviewer may be scored: `eval.run_eval` refuses both, and a test enforces it. An existing label is never overwritten.
+
+**Consequence:** every extraction number is *agreement with a reviewer model's labels*, not accuracy against human ground truth. The reviewer's own error rate has not been measured; a 20-posting hand spot-check would give it an error bar.
+
+### Models used: how many, why, and what each did
+Phase 2 used **8 language models** for labeling and extraction (and `DeepSeek V4.1 Flash` also powers the agent and the chat), plus a separate judge model for faithfulness and one local embedding model.
+
+| Model | Role | Why this one | Outcome |
+|---|---|---|---|
+| `Step-5` | Drafter of the 200 postings | Cheapest of three tried (about 0.1 cent a posting), most inclusive (easier to prune than to extend), from a family not scored later | 200/200 drafts, $0.33 including trials |
+| `Reflection Beam`, `Kimi K3.1 Pro` | Draft trials (3 postings each) | Compared with Step-5 before choosing a drafter | All sensible; Step-5 won on cost and inclusiveness |
+| `Kimi K3.1 Pro` | **Reviewer** of the 200 drafts | Strongest model available serverless; a trial on 8 postings showed it kept real skills and dropped vague ones | 193 labels written, **$9.72** (a reasoning model: about 3,000 thinking tokens a posting) |
+| `Muse Spark 816B` | Reviewer trial (8 postings) | 30x cheaper and faster than Kimi | Rejected: over-pruned, dropping real skills such as licenses and specialties |
+| `DeepSeek V4.1 Flash (1214)` | Extraction candidate, **selected on dev**; also the agent, the public chat and the retrieval-query writer | Cheap and fast, already powering the product | **Test: skills F1 78.6%, role family 90.7%, salary 96.6%, no failures, $0.17 for 150 postings** |
+| `GLM 5.3 Flash` | Extraction candidate | Cheap reasoning model from a different family | Test F1 77.0%: stricter (precision 87%, recall 69%), within noise of the winner |
+| `MiniMax M3.1 Flash` | Extraction candidate | Cheapest and fastest | Dev F1 66.1%; not taken to the test set |
+| `Qwen3.5 9B` | Extraction candidate | Smallest model: a lower bound on cost | Dev F1 63.1%, 18% of postings failed, 50 s a posting and the most expensive per posting of the four: rejected |
+| keyword dictionary | **Baseline** | The number any model must beat | Test F1 39.4%: precise (89%) but finds only a quarter of the skills and cannot read salaries |
+| `bge-small-en-v1.5` (local) | Embeddings for meaning search | No Together embedding model was serverless; runs free on the laptop | 111,121 postings embedded in 52 min; vector Hit@10 29% vs keyword 23% |
+| a different-family judge | RAGAS faithfulness for the agent | A judge from the agent's own family would favor its answers | faithfulness 0.82 over 18 answers (its calls are not in the cost log) |
+
+**How the extractor was chosen.** The candidates were compared on the 50 dev postings; the rule "highest dev skills F1" was fixed before the test set was opened. DeepSeek won on dev (75.0% vs 74.4% for GLM, within noise) and its test score confirmed it. GLM was also scored on test, and both are reported. Reasoning models were rerun with a larger output limit so they were not penalized for running out of room.
+
+**Result on the 150 test postings (details and failure analysis in [failure_analysis.md](failure_analysis.md)):** the selected model reaches skills F1 78.6% (precision 72.2%, recall 86.2%) against 39.4% for the baseline, 90.7% role-family accuracy against 67.3%, and reads stated salaries correctly 96.6% of the time (the baseline cannot read salary at all). It is strongest on tech postings (F1 83.3%) and weakest on non-tech (69.0%), where duties such as "receiving" or "shipping" read like skills.
+
+### What is still open in Phase 2
+Nothing required. The one improvement that would strengthen the claim is a hand spot-check of about 20 postings to measure how often the reviewer model is right.
 
 ## 8. Phase 3: platform and deployment
 
@@ -213,7 +240,7 @@ Measured on one laptop on 2026-12-16 unless noted.
 | Agent, 19 questions | correctness 0.95, faithfulness 0.82, right tool 19/19, p50 3.1 s, p95 9.2 s, 3.9 cents |
 | Tests | 324 pytest (1 skipped by design), 6 DAG-integrity tests (in the Airflow container), 39 dbt tests |
 | Cloud (2026-12-17) | 5 pods Ready, certificate Active, 123,849 postings in the index, no Terraform drift, 0 restarts |
-| **Skill extraction accuracy** | **Not measured yet** |
+| **Skill extraction, 150 test postings** (agreement with reviewer-model labels) | skills F1 **78.6%** (P 72.2%, R 86.2%) vs dictionary baseline 39.4%; role family 90.7% vs 67.3%; salary value right 96.6%; 0 failures; $0.17 |
 
 The load tests ran on the same machine as the API, so absolute latencies are indicative.
 
@@ -291,6 +318,9 @@ The local pipeline and the full run commands are in the README ("Run it"). The T
 | 2026-12-16 | Google Cloud (GKE Autopilot) | No idle node pool; fits the credit |
 | 2026-12-17 | Elasticsearch serves every endpoint in the cloud | No warehouse credentials in the cluster; Snowflake trial ends soon |
 | 2026-12-17 | `stop.sh`/`start.sh` via a Terraform `cluster_enabled` switch | Keeps the address and registry while the cluster is off |
+| 2026-12-17 | Automated the label review with a stronger model (`Kimi K3.1 Pro`) instead of reviewing 200 postings by hand | Manual review was slow and drafts were accepted nearly unchanged; the cost is that the answer key is a model's judgment, so results are described as agreement with a reviewer, never as human-verified accuracy |
+| 2026-12-17 | Reviewer chosen by trial on 8 postings over a 30x cheaper model | The cheap model over-pruned real skills |
+| 2026-12-17 | Extractor chosen on dev by a rule fixed before the test set was opened (highest dev skills F1) | Avoids tuning to the test set |
 | 2026-12-17 | No demo video | Chosen by the owner; the live site and this documentation replace it |
 
 ## 15. Problems hit and what they taught
@@ -316,6 +346,9 @@ The local pipeline and the full run commands are in the README ("Run it"). The T
 | CI failed on `prometheus-client` | Installed locally by hand, undeclared | Declared; **local installs can hide missing dependencies, CI exposed it** |
 | My claim that the address survives teardown was wrong | `teardown.sh` releases the IP | `stop.sh`/`start.sh` with a `cluster_enabled` switch |
 | `check.sh` false alarms (twice), then a failed test step on 2026-12-17 | An uncommitted file, a self-matching regex, an in-progress CI run, and finally judging the tests by the last line of output, which was Spark shutdown noise | Each fixed; the test step now uses pytest's exit status |
+| Model review cost $9.72, not the $6-7 estimated | Reasoning model; the 4,000-token output limit cut off 79 calls, which failed and were billed again on the repair attempt | Raised the limit to 8,000 (16,000 for the last stubborn posting). **Measure completion tokens in a trial, not just price per token** |
+| Reasoning candidates scored 38% and 100% failures | The 800-token default output limit was used up by thinking | Rerun with 6,000 tokens so they were not scored on an artifact |
+| Labeled postings were accepted without review | Review of model drafts invites rubber-stamping (4 of 7 hand-reviewed postings saved within seconds) | The reference labels now state their origin everywhere; the draft model and the reviewer are excluded from scoring |
 | After `start.sh`, 14 checks failed | Deployment had stopped partway (2 of 5 pods) | Re-ran `deploy.sh` and `load_data.sh`; 26 of 27 then passed. **Check the cluster is fully deployed before judging a failure** |
 
 ## 16. Skills: claimable and not
@@ -326,17 +359,18 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 - *Phase 1:* Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake, Parquet and partitioning, lakehouse raw/cleaned design, Airflow with retries and idempotency, Snowflake, dbt, dimensional modeling, data-quality validation, ELT, REST API design (FastAPI, caching, rate limiting).
 - *Phase 3:* Docker and containerization, Kubernetes (GKE), Terraform, GitHub Actions CI, automated and system testing with pytest, observability with Prometheus, Grafana, OpenTelemetry and Tempo, and structured logs. Cloud security basics (least privilege, network policy, secrets).
 
-**Built and measured, but not to be claimed until Phase 2 closes:** LLM APIs, Elasticsearch, vector search with pgvector, MCP, LangGraph agents, RAGAS-style evaluation, retrieval metrics. The reason is the project's own rule: the phase is open until extraction accuracy is measured.
+- *Phase 2:* LLM APIs (with a hard spending cap and cost/latency logging), structured-output extraction, document processing, context engineering, agentic workflows (LangGraph), MCP (server and client over stdio), vector databases (pgvector), Elasticsearch, model serving with FastAPI, and AI/LLM evaluation (retrieval Hit@10 and MRR, agent correctness and faithfulness, extraction precision, recall and F1). **Describe the extraction evaluation as measured against labels reviewed by a stronger model, not as hand-labeled.**
 
 **Not claimed (not built, or deliberately not part of this project):**
 - React and Node.js (the explorer is plain HTML served by FastAPI)
 - Spark Structured Streaming and "real-time streaming" (Spark reads Kafka in batches)
 - Continuous delivery (CI exists; deployment is by script)
-- LLM extraction accuracy (unmeasured), LoRA fine-tuning, Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
+- Human-verified extraction accuracy (the answer key is model-reviewed), LoRA fine-tuning, Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
 - MongoDB and PostgreSQL as application stores (Postgres holds only Airflow metadata and the vectors)
 
 ## 17. Known limitations
 
+- **The extraction answer key is model-reviewed, not human-labeled** (7 of 200 postings were hand-reviewed). The reviewer's error rate is unmeasured, and extra skills the extractor finds are counted as errors even when defensible.
 - 13 listing days of data: no trend over time. Questions about change over time are refused by the agent by design.
 - Role families are heuristics, 44% "Other".
 - The explorer's skills come from the dictionary baseline until the LLM extractor is measured and adopted. It cannot see skills it does not know.
@@ -349,10 +383,11 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 
 ## 18. What is left
 
-1. **Phase 2 closing (the only unfinished core item):** review the 200 drafted postings (dev 50 first), bake-off of 2-3 serverless models, the winner on the 150 test postings against the baseline, the extraction failure analysis, then fill in Phase 2's claimable-skills list.
-2. **Run `deploy/stop.sh`** when finished with the live site, to end the hourly cost.
-3. **Optional:** a budget alert, refreshed LinkedIn post and project text with final numbers.
-4. **Phase 4 stretch:** not started; nothing in it is claimed.
+1. **Optional, strengthens the claim:** hand-check about 20 postings against the reviewer's labels to measure how often the reviewer is right.
+2. **Optional:** run the winning extractor over the tech postings (about 8,700, roughly $10 at the measured cost) and switch the explorer from dictionary skills to model skills; today the explorer still uses the dictionary.
+3. **Run `deploy/stop.sh`** when finished with the live site, to end the hourly cost.
+4. **Optional:** a budget alert, and a refreshed LinkedIn post and project text with the final numbers.
+5. **Phase 4 stretch:** not started; nothing in it is claimed.
 
 ## 19. Repository map
 

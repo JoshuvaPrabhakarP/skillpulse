@@ -1,6 +1,6 @@
 # SkillPulse
 
-A job-market intelligence platform: which kinds of roles, companies and skills show up in job postings, and what do they pay? Phase 1 (the data pipeline and trend API) is built. Phase 2 (search, an MCP server and an agent that answers questions about the data) is mostly built; LLM skill extraction is waiting on hand-labeled data and is **not measured yet**.
+A job-market intelligence platform: which kinds of roles, companies and skills show up in job postings, and what do they pay? Phase 1 (the data pipeline and trend API) is built. Phase 2 (search, an MCP server, an agent that answers questions about the data, and LLM skill extraction) is built and measured; the extraction answer key was written by a reviewer model, not by hand, so its numbers are agreement with that reviewer.
 
 ## Architecture
 
@@ -52,7 +52,7 @@ Every step is safe to re-run: the raw layer is insert-only on (Kafka partition, 
 | Explorer search latency (Elasticsearch) | 16-80 ms per query, no warehouse wake-up |
 | Retrieval, 100 held-out queries | Hit@10 / MRR@10: keyword 23% / 0.110, vector 29% / 0.152, hybrid 30% / 0.143 (strict: the exact source posting; see docs/failure_analysis.md) |
 | Agent, 19 questions | correctness 0.95, faithfulness 0.82 (RAGAS, 18 judged), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents total |
-| Skill extraction accuracy (LLM vs the dictionary baseline) | **not measured yet**: needs the 200 hand-labeled postings |
+| Skill extraction, 150 test postings (agreement with labels written by a reviewer model, not by hand; see docs/failure_analysis.md) | skills F1 **78.6%** (precision 72.2%, recall 86.2%) vs the dictionary baseline 39.4%; role family 90.7% vs 67.3%; stated salary read correctly 96.6%; 0 failures; $0.17 |
 
 The load test ran on the same machine as the API, so absolute numbers are indicative.
 
@@ -114,7 +114,7 @@ Things to know before reading the numbers:
 - The file holds 123,849 postings listed between 2024-03-24 and 2024-04-20 on only 13 distinct days, so this is a snapshot by role, company and function, not a long-term trend.
 - It covers all industries; about 7% of postings fall in a tech role family.
 - Role families come from title keyword rules (`dbt/seeds/role_family_rules.csv`, checked against a 34-title golden set). They are heuristics: some titles are misfiled, and 44% land in "Other".
-- The explorer's skills come from a keyword dictionary of about 200 known skills (the baseline extractor): it finds at least one skill in 50% of postings and 163 distinct skills, and it cannot see skills it does not know. An LLM extractor, measured against 200 hand-labeled postings, is the Phase 2 replacement.
+- The explorer's skills come from a keyword dictionary of about 200 known skills (the baseline extractor): it finds at least one skill in 50% of postings and 163 distinct skills, and it cannot see skills it does not know. An LLM extractor (DeepSeek V4.1 Flash) was measured against it on 150 test postings (F1 78.6% vs 39.4%), but the explorer has not been switched to it: that would mean running it over the tech postings, about $10.
 - The dataset's own "skills" are LinkedIn's 35 job-function categories (such as "Information Technology" or "Sales"). They are not skills like Kafka or Python, so the API serves them as job functions. Real skill extraction is Phase 2.
 - About 10% of postings are reposts of identical text; they are flagged (`is_repost`) and kept.
 - Salary is USD only, annualized, and nulled outside 10,000-1,000,000 a year or when the range is wider than 3x (data errors such as $10,000 to $500,000); about 29% of postings have a usable salary.
@@ -127,7 +127,7 @@ Build started 2026-12-15.
 
 **Phase 3 (platform): built and deployed 2026-12-17.** Skills demonstrated and demoable: Docker, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), automated testing, and observability with Prometheus, Grafana, OpenTelemetry and Tempo. There is no demo video; the live site and [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) stand in for it.
 
-Phase 2 is not complete, so none of its skills are claimed yet: the extraction accuracy (the core of the phase) is unmeasured. Not claimed: React and Node (deliberately not part of this project; the explorer is plain HTML served by FastAPI), Spark Structured Streaming (the Spark side reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and anything LLM, search or agent related until Phase 2 closes.
+**Phase 2 (AI layer): built and measured 2026-12-17.** Demonstrated: LLM APIs with a hard spending cap, structured-output extraction, hybrid search (Elasticsearch and pgvector), an MCP server, a LangGraph agent, and evaluation of retrieval, the agent and the extractor. The extraction answer key is model-reviewed, not hand-labeled (7 of 200 postings were reviewed by hand), so it is described as agreement with a reviewer model. Not claimed: React and Node (deliberately not part of this project; the explorer is plain HTML served by FastAPI), Spark Structured Streaming (the Spark side reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and human-verified extraction accuracy.
 
 Full write-up of what was built, why, what went wrong and what was measured: [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
 

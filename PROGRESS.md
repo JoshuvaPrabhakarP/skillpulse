@@ -3,15 +3,15 @@
 > Update this file at the end of every work session. Be factual. Record only what was actually built and verified.
 
 **Started:** 2026-12-15
-**Current phase:** Phase 2 open (needs the labels reviewed and extraction accuracy measured); Phase 1 complete, Phase 3 built and live
-**Overall status:** 2 of 3 core phases complete
+**Current phase:** Phases 1-3 complete (Phase 2 with a caveat: the extraction answer key is model-reviewed, not hand-labeled); Phase 4 stretch not started
+**Overall status:** 3 of 3 core phases complete
 
 ## Dashboard
 
 | Phase | Status | Started | Finished | Delivered |
 |---|---|---|---|---|
 | 1. Data pipeline MVP | Complete | 2026-12-15 | 2026-12-16 | Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake, Parquet, partitioning, lakehouse raw/cleaned layout, Airflow, retries and idempotency, Snowflake, dbt, dimensional modeling, data-quality validation, ELT, REST API design |
-| 2. AI layer | Open: extraction accuracy unmeasured | 2026-12-16 | | none yet (built and measured: search, agent, MCP, retrieval and agent evals; claim after the extraction accuracy is measured) |
+| 2. AI layer | Complete (caveat: model-reviewed answer key) | 2026-12-16 | 2026-12-17 | LLM APIs, structured extraction, document processing, context engineering, agentic workflows (LangGraph), MCP, vector databases (pgvector), Elasticsearch, FastAPI serving, LLM evaluation (retrieval, agent, extraction). Describe extraction results as agreement with a reviewer model, not hand-labeled accuracy |
 | 3. Platform | Built and live (no demo video, by choice) | 2026-12-16 | 2026-12-17 | Docker, Kubernetes (GKE), Terraform, GitHub Actions CI, automated and system testing, observability (Prometheus, Grafana, OpenTelemetry, Tempo). Not claimed: React, Node.js, continuous delivery |
 | 4. Stretch (optional) | Not started | | | none yet |
 
@@ -159,8 +159,8 @@
 
 ### Remaining to do
 - [x] Extraction prompt and schema (structured output): built and unit-tested, not yet run against a real model
-- [ ] Hand-label ~200 postings
-- [ ] Measure extraction accuracy, precision and recall; write the failure analysis
+- [x] Label ~200 postings: drafted by Step-5, reviewed by Kimi K3.1 Pro (7 postings by hand); NOT hand-labeled as the brief planned
+- [x] Measure extraction accuracy, precision and recall; write the failure analysis (`docs/failure_analysis.md` section 4)
 - [x] Elasticsearch index and vector store (Elasticsearch 9.2 for text search; pgvector with local bge-small embeddings for meaning search)
 - [x] LangGraph agent and MCP server over the warehouse and the search index
 - [x] RAGAS eval suite (retrieval Hit@10 / MRR, agent correctness and RAGAS faithfulness), cost and latency tracking
@@ -357,6 +357,23 @@
 **Accomplished (verified):** `deploy/check.sh --tests`: 26 of 27 passed (5 pods Ready, certificate Active, 123,849 postings in the index, monitoring up, no Terraform drift, CI green); the one failure was the script's own test step. `pytest`: 324 passed, 1 skipped.
 **Problems hit and fixes:** `check.sh` judged the test run by the last line of output, which was a harmless Spark-bridge shutdown message, so it reported a failure while all tests passed. It now uses pytest's exit status. Lesson: judge a command by its exit status, and confirm a deployment finished before reading its failures.
 **Remaining / next step:** run `deploy/stop.sh` when done with the live site. Phase 2: review the 200 drafted postings in the labeling tool (dev 50 first), then the model bake-off, the test-set measurement against the baseline and the extraction failure analysis. Optional: a $25 budget alert, an updated LinkedIn post.
+
+### 2026-12-17 (Phase 2 closed): model review of the labels, extractor comparison, test-set measurement
+**What we did:** Replaced the manual review of 200 model drafts with a review by a stronger model (the owner's decision, after manual review proved slow and mostly rubber-stamped), compared four candidate extractors on the 50 dev postings, scored the selected one on the 150 test postings, and wrote the extraction failure analysis.
+**How we did it:**
+- `eval/auto_review.py` (test-first, 12 tests): the reviewer gets the posting, the labeling rules and the draft and returns corrected skills, role family and salary. It never overwrites an existing label, saves nothing on a failed review (a rerun retries it), runs model calls on parallel workers and stops at a spending cap. Each label records the drafter, the reviewer and `reviewed_by = model`; `eval.run_eval` now refuses to score either.
+- Reviewer choice: trial on 8 postings. `Kimi K3.1 Pro` kept real skills and dropped vague ones; `Muse Spark` was 30x cheaper but over-pruned (dropped licenses and specialties).
+- Compared on dev, then test (rule fixed before opening test: highest dev skills F1): DeepSeek V4.1 Flash, GLM 5.3 Flash, MiniMax M3.1 Flash, Qwen3.5 9B, and the dictionary baseline.
+**Accomplished (verified):**
+- 200 of 200 postings labeled (193 by the reviewer, 7 by hand); the reviewer changed 159 of its 193 drafts.
+- Test set, 150 postings (agreement with the reviewer's labels): **DeepSeek V4.1 Flash skills F1 78.6%** (P 72.2%, R 86.2%), role family 90.7%, stated salary read right 96.6%, 0 failures, $0.17; GLM 5.3 Flash 77.0%; baseline 39.4% (role family 67.3%, no salary). Tech F1 83.3%, non-tech 69.0%.
+- 336 tests pass.
+**Problems hit and fixes:**
+- The review cost **$9.72**, not the $6-7 estimated: a reasoning model, and a 4,000-token output limit that cut off 79 calls, which failed and were billed again on the repair attempt. Raised to 8,000 (16,000 for one stubborn posting). Lesson: measure completion tokens in a trial.
+- Reasoning candidates (GLM, Qwen) failed on 38% and 100% of postings at the default 800-token limit: rerun with 6,000 so they were not scored on an artifact.
+- The hand labels turned out to equal the drafts on skills (F1 1.00 on 7 postings, 4 saved within seconds), so they could not be used to choose a reviewer: another sign that review of model drafts invites rubber-stamping.
+**Honest limits:** the answer key is a model's judgment; the reviewer's own error rate is unmeasured; 150 postings is a small sample; the top two models are within noise.
+**Remaining / next step:** optional hand spot-check of about 20 postings; optional switch of the explorer to model-extracted skills (about $10 for the tech postings); `deploy/stop.sh` when done with the live site.
 
 ---
 

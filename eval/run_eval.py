@@ -127,6 +127,7 @@ def main(argv=None):
     ap.add_argument("--blind-only", action="store_true", help="score only labels made without suggestions")
     ap.add_argument("--budget", type=float, default=float(_env().get("LLM_BUDGET_USD", 2.0)))
     ap.add_argument("--format", choices=["json_schema", "json_object", "none"], default="json_schema")
+    ap.add_argument("--max-tokens", type=int, default=800, help="raise for reasoning models, which think inside this limit")
     ap.add_argument("--name")
     args = ap.parse_args(argv)
 
@@ -155,7 +156,7 @@ def main(argv=None):
         prices = load_prices(json.loads(PRICES_PATH.read_text())) if PRICES_PATH.exists() else {}
         tracker = CostTracker(prices, args.budget, log_path=RUNS_DIR / "llm_calls.jsonl")
         fmt = {"json_schema": JSON_SCHEMA_FORMAT, "json_object": {"type": "json_object"}, "none": None}[args.format]
-        extractor = LLMExtractor(TogetherClient(env["TOGETHER_API_KEY"], tracker), args.model, response_format=fmt, tag=name)
+        extractor = LLMExtractor(TogetherClient(env["TOGETHER_API_KEY"], tracker), args.model, response_format=fmt, tag=name, max_tokens=args.max_tokens)
         extract_fn = lambda item: llm_record(extractor.extract(item))  # noqa: E731
 
     def progress(n, total, rec):
