@@ -3,7 +3,7 @@
 > Update this file at the end of every work session. Be factual. Record only what was actually built and verified.
 
 **Started:** 2026-12-15
-**Current phase:** Phases 1-3 complete (Phase 2 with a caveat: the extraction answer key is model-reviewed, not hand-labeled); Phase 4 stretch not started
+**Current phase:** Phases 1-3 complete (Phase 2 with a caveat: the extraction answer key is model-reviewed, not hand-labeled); Phase 4 stretch started (LoRA fine-tune done and measured)
 **Overall status:** 3 of 3 core phases complete
 
 ## Dashboard
@@ -13,7 +13,7 @@
 | 1. Data pipeline MVP | Complete | 2026-12-15 | 2026-12-16 | Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake, Parquet, partitioning, lakehouse raw/cleaned layout, Airflow, retries and idempotency, Snowflake, dbt, dimensional modeling, data-quality validation, ELT, REST API design |
 | 2. AI layer | Complete (caveat: model-reviewed answer key) | 2026-12-16 | 2026-12-17 | LLM APIs, structured extraction, document processing, context engineering, agentic workflows (LangGraph), MCP, vector databases (pgvector), Elasticsearch, FastAPI serving, LLM evaluation (retrieval, agent, extraction). Describe extraction results as agreement with a reviewer model, not hand-labeled accuracy |
 | 3. Platform | Built and live (no demo video, by choice) | 2026-12-16 | 2026-12-17 | Docker, Kubernetes (GKE), Terraform, GitHub Actions CI, automated and system testing, observability (Prometheus, Grafana, OpenTelemetry, Tempo). Not claimed: React, Node.js, continuous delivery |
-| 4. Stretch (optional) | Not started | | | none yet |
+| 4. Stretch (optional) | In progress: LoRA done | 2026-12-17 | | LoRA fine-tuning of an open model, training-data generation, dedicated-endpoint serving, fine-tune evaluation (result: 69.4% F1, below the 78.6% API model). Not built: Modal, Temporal, Datadog |
 
 ## Metrics (fill in as measured)
 
@@ -374,6 +374,15 @@
 - The hand labels turned out to equal the drafts on skills (F1 1.00 on 7 postings, 4 saved within seconds), so they could not be used to choose a reviewer: another sign that review of model drafts invites rubber-stamping.
 **Honest limits:** the answer key is a model's judgment; the reviewer's own error rate is unmeasured; 150 postings is a small sample; the top two models are within noise.
 **Remaining / next step:** optional hand spot-check of about 20 postings; optional switch of the explorer to model-extracted skills (about $10 for the tech postings); `deploy/stop.sh` when done with the live site.
+
+### 2026-12-17: Phase 4 stretch, LoRA fine-tune of the extractor
+**What we did:** Fine-tuned Qwen3.5-9B with LoRA on about 3,000 DeepSeek-labeled postings and scored it on the same 150 test postings.
+**How we did it:** `extraction/finetune_data.py` (quota sampling, leakage exclusion, labeling with budget cap), `extraction/finetune_run.py` (Together fine-tune API client), training on Together ($4.00), temporary dedicated endpoint managed with the `tg` CLI, scored with `eval.run_eval --price`/`--max-tokens`, then deleted. 15 new tests, written first.
+**Accomplished (verified):** Test skills F1 **69.4%** (P 60.1%, R 82.1%), role family 82.0%, 8.7% failed; teacher DeepSeek 78.6%; dictionary baseline 39.4%. On dev, tuning raised recall 52% to 77% and cut failures 18% to 6% but F1 moved only 63.1% to 63.6%. Endpoint verified deleted.
+**Problems hit and fixes:** API shape changes (LoRA settings in `training_type`, batch size cap 8, `/files/upload`, serverless LoRA discontinued so dedicated endpoint needed); my wait script read the wrong status field and a GPU idled about 30 minutes (about $2.75); fixed to read the deployment state, bound waits, and tear down in an exit trap.
+**Metrics / results:** stretch cost about $19 (labels $3.10, training $4.00, endpoint about $9.30, idle about $2.75; estimates). The student is below the teacher and costs about $5.49 an hour to serve, so the API model stays the production extractor.
+**Honest limits:** one training run; untuned model scored on dev only; answer key is model-reviewed.
+**Remaining / next step:** Modal serving (needs a new account), Temporal for the agent workflow, Datadog trial (all optional, ask first); `deploy/stop.sh` when done with the live site.
 
 ---
 

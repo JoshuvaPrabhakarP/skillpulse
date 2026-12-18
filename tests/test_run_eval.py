@@ -88,3 +88,11 @@ def test_the_models_that_drafted_the_labels_are_identified_so_they_can_be_kept_o
     labels = {1: dict(draft_model="stepfun-ai/Step-5"), 2: dict(draft_model="stepfun-ai/Step-5"), 3: dict(), 4: dict(draft_model=None)}
     assert drafted_by(labels) == {"stepfun-ai/Step-5"}
     assert drafted_by({1: dict()}) == set()
+
+
+def test_a_dedicated_endpoint_can_be_given_a_nominal_price_so_the_price_guard_accepts_it():
+    import pytest
+    from eval.run_eval import parse_price
+    assert parse_price("0.01,0.02") == (0.01, 0.02)
+    with pytest.raises(ValueError):
+        parse_price("free")

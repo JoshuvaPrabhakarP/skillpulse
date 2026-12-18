@@ -91,6 +91,15 @@ def load_prices(listing, kinds=("chat",)):
     return out
 
 
+def parse_price(text):
+    """'in,out' dollars per million tokens, for a model billed by the hour (the price guard needs some price)."""
+    try:
+        p_in, p_out = (float(x) for x in text.split(","))
+    except ValueError:
+        raise ValueError("price must look like 0.01,0.01") from None
+    return p_in, p_out
+
+
 def _pct(x):
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
@@ -128,6 +137,7 @@ def main(argv=None):
     ap.add_argument("--budget", type=float, default=float(_env().get("LLM_BUDGET_USD", 2.0)))
     ap.add_argument("--format", choices=["json_schema", "json_object", "none"], default="json_schema")
     ap.add_argument("--max-tokens", type=int, default=800, help="raise for reasoning models, which think inside this limit")
+    ap.add_argument("--price", help="'in,out' $/M tokens for a model billed by the hour (a dedicated endpoint)")
     ap.add_argument("--name")
     args = ap.parse_args(argv)
 
@@ -154,6 +164,8 @@ def main(argv=None):
             print("TOGETHER_API_KEY is not set (put it in .env)", file=sys.stderr)
             return 1
         prices = load_prices(json.loads(PRICES_PATH.read_text())) if PRICES_PATH.exists() else {}
+        if args.price:
+            prices[args.model] = parse_price(args.price)
         tracker = CostTracker(prices, args.budget, log_path=RUNS_DIR / "llm_calls.jsonl")
         fmt = {"json_schema": JSON_SCHEMA_FORMAT, "json_object": {"type": "json_object"}, "none": None}[args.format]
         extractor = LLMExtractor(TogetherClient(env["TOGETHER_API_KEY"], tracker), args.model, response_format=fmt, tag=name, max_tokens=args.max_tokens)

@@ -53,6 +53,7 @@ Every step is safe to re-run: the raw layer is insert-only on (Kafka partition, 
 | Retrieval, 100 held-out queries | Hit@10 / MRR@10: keyword 23% / 0.110, vector 29% / 0.152, hybrid 30% / 0.143 (strict: the exact source posting; see docs/failure_analysis.md) |
 | Agent, 19 questions | correctness 0.95, faithfulness 0.82 (RAGAS, 18 judged), right tool 19/19, latency p50 3.1 s / p95 9.2 s, 3.9 cents total |
 | Skill extraction, 150 test postings (agreement with labels written by a reviewer model, not by hand; see docs/failure_analysis.md) | skills F1 **78.6%** (precision 72.2%, recall 86.2%) vs the dictionary baseline 39.4%; role family 90.7% vs 67.3%; stated salary read correctly 96.6%; 0 failures; $0.17 |
+| Fine-tuned extractor (stretch): Qwen3.5-9B + LoRA, same 150 test postings | skills F1 **69.4%** (precision 60.1%, recall 82.1%), below the 78.6% API model; role family 82.0%; 8.7% failed. Serving it costs about $5.49 an hour, so it is not used in production |
 
 The load test ran on the same machine as the API, so absolute numbers are indicative.
 
@@ -126,6 +127,8 @@ Build started 2026-12-15.
 **Phase 1 (data pipeline and trend API): built 2026-12-16.** Skills demonstrated and demoable from this repo: Kafka (producer, partitioning, idempotent delivery), PySpark, Delta Lake and Parquet with partitioning, a raw/cleaned lake layout, Airflow (retries, backoff, idempotent tasks), Snowflake, dbt and dimensional modeling, data-quality validation, and REST API design with caching and rate limiting.
 
 **Phase 3 (platform): built and deployed 2026-12-17.** Skills demonstrated and demoable: Docker, GitHub Actions CI, Terraform and Kubernetes on Google Cloud (GKE), automated testing, and observability with Prometheus, Grafana, OpenTelemetry and Tempo. There is no demo video; the live site and [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) stand in for it.
+
+**Phase 4 (stretch): in progress.** Done and measured: LoRA fine-tune of the extractor, served from a temporary dedicated GPU endpoint (since deleted); result and cost in [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) section 20. Not built: Modal, Temporal, Datadog.
 
 **Phase 2 (AI layer): built and measured 2026-12-17.** Demonstrated: LLM APIs with a hard spending cap, structured-output extraction, hybrid search (Elasticsearch and pgvector), an MCP server, a LangGraph agent, and evaluation of retrieval, the agent and the extractor. The extraction answer key is model-reviewed, not hand-labeled (7 of 200 postings were reviewed by hand), so it is described as agreement with a reviewer model. Not claimed: React and Node (deliberately not part of this project; the explorer is plain HTML served by FastAPI), Spark Structured Streaming (the Spark side reads the topic in batches), continuous delivery (CI runs on every push, deployment is by script), and human-verified extraction accuracy.
 

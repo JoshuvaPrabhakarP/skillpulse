@@ -148,3 +148,16 @@ The review was the expensive part: **$9.72** (295 calls), far above the $6-7 est
 3,000 tokens thinking per posting. The first run used a 4,000-token limit, so 79 calls were cut off, failed, and were billed again on the
 repair attempt. Lesson: measure a trial run's *completion-token* usage, not only the price per token, before sizing a batch. The model comparison
 and test runs cost about $0.6 together. Total tracked model spend for the project: about $10.8 (RAGAS judge calls are not in that log).
+
+## 5. The fine-tuned student (2026-12-17)
+
+Qwen3.5-9B with a LoRA adapter trained on about 3,000 DeepSeek-labeled postings scored **69.4% skills F1 on the 150 test postings**
+(precision 60.1%, recall 82.1%), against 78.6% for DeepSeek itself and 39.4% for the dictionary baseline. On the 50 dev postings it
+scored 63.6% vs 63.1% for the same model untuned.
+
+1. **It inherited and amplified the teacher's over-inclusion.** Precision fell from 81% (untuned) to 54% on dev while recall rose from 52% to 77%; net F1 barely moved. The training labels average 15.5 skills a posting, more than the reviewer keeps.
+2. **Non-tech postings are the weak spot again:** F1 54.4% on 79 non-tech test postings vs 76.6% on 71 tech ones; role-family accuracy 74.7% vs 90.1%.
+3. **8.7% of test extractions still failed** (6% on dev), down from 18% untuned: the model still sometimes runs out of output budget before producing the JSON.
+4. **Latency stayed high (about 29 s a posting)**, so serving it is slow as well as costly (about $5.49 an hour for the GPU).
+
+What would be tried next: train on the reviewer-corrected labels instead of the teacher's raw labels (the student would learn the pruned style); one learning-rate/epoch search; score with parallel workers. Not done.

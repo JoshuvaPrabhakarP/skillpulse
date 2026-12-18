@@ -24,6 +24,7 @@ Build started 2026-12-15. Documented as of 2026-12-17 (updated after the extract
 17. [Known limitations](#17-known-limitations)
 18. [What is left](#18-what-is-left)
 19. [Repository map](#19-repository-map)
+20. [Phase 4 stretch: LoRA fine-tune](#20-phase-4-stretch-lora-fine-tune-of-the-extractor-2026-12-17)
 
 ---
 
@@ -42,7 +43,7 @@ The project was designed so that every skill it claims is one that was actually 
 | 1. Data pipeline | **Complete** (2026-12-16) | Stream to Snowflake to API, quality gate, Airflow, dbt |
 | 2. AI layer | **Complete** (2026-12-17), with one caveat | Search, agent, MCP, retrieval and agent evals, and skill extraction measured: **78.6% skills F1 on 150 test postings vs 39.4% for the dictionary baseline**. The caveat: the answer key was written by a reviewer model, not by hand (section 7) |
 | 3. Platform | **Built and live** (2026-12-17) | Docker, CI, Terraform, GKE, HTTPS, monitoring. React/Node deliberately skipped; no demo video (dropped by choice) |
-| 4. Stretch | Not started | Nothing from this phase is claimed |
+| 4. Stretch | **Started** (2026-12-17): LoRA fine-tune done and measured | A fine-tuned 9B model scored **69.4% skills F1 on the 150 test postings, below DeepSeek's 78.6%** (section 20). Modal, Temporal and Datadog not started |
 
 Live check on 2026-12-17: 26 of 27 automated checks passed on the first full run; the one failure was a bug in the check script itself (fixed). 336 tests pass.
 
@@ -268,7 +269,7 @@ The load tests ran on the same machine as the API, so absolute latencies are ind
 |---|---|
 | Cluster running | about **$0.14 an hour** (about $3.40 a day), including the monitoring pods |
 | Stopped (`deploy/stop.sh`) | about **$0.25 a day** (the reserved IP and the stored image) |
-| Together AI | a few cents for evals; hard budget caps in code |
+| Together AI | about $11 before the stretch (labels, review, evals); the stretch added about $19 (see section 20); hard budget caps in code. A dedicated GPU endpoint bills about $5.49 an hour and was deleted after scoring |
 | Snowflake | 30-day trial from 2026-12-16 (ends about 2027-01-15); XSMALL warehouse, 60 s auto-suspend, 25-credit resource monitor |
 | Google Cloud | $300 trial credit, expires 2027-03-17 |
 
@@ -361,11 +362,13 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 
 - *Phase 2:* LLM APIs (with a hard spending cap and cost/latency logging), structured-output extraction, document processing, context engineering, agentic workflows (LangGraph), MCP (server and client over stdio), vector databases (pgvector), Elasticsearch, model serving with FastAPI, and AI/LLM evaluation (retrieval Hit@10 and MRR, agent correctness and faithfulness, extraction precision, recall and F1). **Describe the extraction evaluation as measured against labels reviewed by a stronger model, not as hand-labeled.**
 
+- *Phase 4 (partial):* LoRA fine-tuning of an open model (training-data generation, supervised fine-tune with loss on the answer only, evaluation against the same test set) and serving it from a dedicated GPU endpoint, with the measured result that it did not beat the API model.
+
 **Not claimed (not built, or deliberately not part of this project):**
 - React and Node.js (the explorer is plain HTML served by FastAPI)
 - Spark Structured Streaming and "real-time streaming" (Spark reads Kafka in batches)
 - Continuous delivery (CI exists; deployment is by script)
-- Human-verified extraction accuracy (the answer key is model-reviewed), LoRA fine-tuning, Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
+- Human-verified extraction accuracy (the answer key is model-reviewed), Temporal, ADF/Fabric/Purview, Datadog, Jenkins/GitLab, Modal/Fireworks/Baseten
 - MongoDB and PostgreSQL as application stores (Postgres holds only Airflow metadata and the vectors)
 
 ## 17. Known limitations
@@ -387,7 +390,7 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 2. **Optional:** run the winning extractor over the tech postings (about 8,700, roughly $10 at the measured cost) and switch the explorer from dictionary skills to model skills; today the explorer still uses the dictionary.
 3. **Run `deploy/stop.sh`** when finished with the live site, to end the hourly cost.
 4. **Optional:** a budget alert, and a refreshed LinkedIn post and project text with the final numbers.
-5. **Phase 4 stretch:** not started; nothing in it is claimed.
+5. **Phase 4 stretch:** LoRA done (section 20). Not started and not claimed: Modal serving (needs a new account), Temporal, Datadog. Jenkins/GitLab and the Azure variant are skipped by choice.
 
 ## 19. Repository map
 
@@ -407,3 +410,39 @@ The project's rule: claim a skill only after the phase that uses it has shipped,
 | `tests/` | the pytest suite |
 | `.github/workflows/ci.yml` | CI |
 | `PROGRESS.md` | the session-by-session log |
+
+## 20. Phase 4 stretch: LoRA fine-tune of the extractor (2026-12-17)
+
+**Question:** can a small open model, fine-tuned on a bigger model's labels, match the API extractor at lower cost?
+
+**What was built (all tested, 15 new tests):**
+1. `extraction/finetune_data.py`: samples about 3,000 postings by role-family quota, excluding every eval posting and every duplicate description (no leakage), labels them with DeepSeek (budget cap, resumable), and writes train/validation chat files.
+2. `extraction/finetune_run.py`: a small client for Together's fine-tuning API (upload, create, status).
+3. Training: Qwen3.5-9B, LoRA (rank 16, alpha 32, all linear layers), 3 epochs, loss only on the assistant's answer, 3.5M tokens. Cost $4.00.
+4. Serving: the merged model on a temporary dedicated endpoint (1 x H100), scored with the same `eval.run_eval` as every other extractor, then stopped and deleted (verified: no endpoints left).
+
+**Result (agreement with the reviewer model's labels, the same answer key as section 7):**
+
+| Model | Split | Skills F1 | Precision | Recall | Role family | Failed | Latency |
+|---|---|---|---|---|---|---|---|
+| DeepSeek V4.1 Flash (teacher) | test (150) | **78.6%** | 72.2% | 86.2% | 90.7% | 0% | 2.9 s |
+| **Qwen3.5-9B + LoRA (student)** | test (150) | **69.4%** | 60.1% | 82.1% | 82.0% | 8.7% | 28.8 s |
+| Qwen3.5-9B, not tuned | dev (50) | 63.1% | 81.3% | 51.6% | 72% | 18% | 50.2 s |
+| Qwen3.5-9B + LoRA | dev (50) | 63.6% | 54.2% | 77.1% | 80% | 6% | 29.3 s |
+| Dictionary baseline | test (150) | 39.4% | 89.1% | 25.3% | 67.3% | 0% | 0 |
+
+**What it shows:**
+- Fine-tuning did change the model: recall went from 52% to 77% on dev, extraction failures fell from 18% to 6%, and role-family accuracy rose from 72% to 80%. But dev F1 moved only 0.5 points (63.1% to 63.6%), because precision fell from 81% to 54%.
+- The student copied its teacher's habit of over-inclusion (the teacher's labels average 15.5 skills a posting, more than the reviewer keeps), and copied it more loosely. Result: below the teacher by 9 points of F1 on test. A student trained on a teacher's labels is not expected to beat the teacher.
+- It is still well above the dictionary baseline (69.4% vs 39.4%).
+- **It is the wrong choice for this project's production path.** The API model costs $0.17 for the 150 test postings and answers in 3 s. The dedicated endpoint costs about $5.49 an hour whether used or not, and the student is slower (29 s, probably because the tuned model still reasons before answering) and less accurate. The fine-tune would only pay off at high, steady volume, or where data cannot leave a private endpoint.
+- Caveats: one training run, one set of settings (no search over learning rate or epochs); the untuned model was scored on dev only, not on test; 150 test postings is a small sample; the answer key is a model's judgment.
+
+**Cost of the stretch so far (estimates from the provider's price list, not invoices):** labels $3.10, training $4.00, endpoint about 1.7 hours at $5.49 = about $9.30, plus about $2.75 lost to a first deployment that sat idle for 30 minutes because my wait script read the wrong status field. Total about $19.
+
+**Problems and lessons:**
+- Together's API changed under the documented path: LoRA settings go inside a `training_type` object; batch size is capped at 8 for this model; file upload must use `/files/upload` with `file_type=jsonl`; serverless LoRA serving is discontinued, so serving needs a dedicated endpoint managed with the `tg` CLI.
+- A wait loop that read the wrong field left a GPU running unnoticed for 30 minutes. Fix: read the state from the deployment record, bound every wait, and always tear down in an exit trap.
+- Scoring a slow model serially took 1.5 hours of GPU time. Next time: score with parallel workers to halve the bill.
+
+**Skills this supports (built and measured):** LoRA fine-tuning, training-data generation with a teacher model, evaluation of a fine-tuned model, dedicated GPU model serving, cost/benefit analysis. **Not built:** Modal/Fireworks/Baseten serving, Temporal, Datadog.
