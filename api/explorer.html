@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SkillPulse explorer</title>
+<title>SkillPulse Explorer</title>
 <style>
   :root { --bg:#ffffff; --fg:#1b2430; --muted:#5b6675; --line:#d5dbe3; --card:#f6f8fa; --accent:#0b5cab; --bar:#8fbfef; --sel:#e3f0fc; --bad:#b3261e; }
   @media (prefers-color-scheme: dark) { :root { --bg:#14181f; --fg:#e6e9ee; --muted:#9aa5b4; --line:#2d3542; --card:#1b212b; --accent:#6cb2ff; --bar:#2f5f93; --sel:#223a55; --bad:#ff8a80; } }
@@ -11,6 +11,8 @@
   body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
   header { padding-top: 20px; }
+  .chatlink { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 14px; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+  .chatlink:hover { background: var(--sel); }
   h1 { margin: 0; font-size: 24px; } h2 { margin: 0 0 10px; font-size: 16px; }
   .sub { color: var(--muted); margin: 2px 0 16px; }
   form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
@@ -40,8 +42,9 @@
 </head>
 <body>
 <header>
-  <h1>SkillPulse explorer</h1>
-  <p class="sub">Pick a role and a salary range: see the matching postings and the skills they ask for, side by side. <a href="/chat">Or ask the chat.</a></p>
+  <h1>SkillPulse Explorer</h1>
+  <p class="sub">Pick a role and a salary range: see the matching postings and the skills they ask for, side by side.</p>
+  <a class="chatlink" href="/chat" title="Ask the chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Ask the chat</span></a>
   <form id="form">
     <label>Job role<input id="role" type="search" placeholder="e.g. data engineer" maxlength="80" autocomplete="off"></label>
     <label>Salary from (per year, USD)<input class="sal" id="smin" type="number" min="0" step="5000" placeholder="e.g. 100000"></label>
